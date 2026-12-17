@@ -1,0 +1,15 @@
+{
+  "name": "ventureforge",
+  "version": "0.1.0",
+  "description": "Entrepreneurial AI harness and operating environment for Claude Code",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test tests/",
+    "vf": "node scripts/vf.mjs",
+    "kb:check": "node scripts/kb.mjs check",
+    "kb:check:online": "node scripts/kb.mjs check --online",
+    "bench:report": "node scripts/bench.mjs report"
+  }
+}

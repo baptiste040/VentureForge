@@ -1,0 +1,19 @@
+# Project workspaces are private by default: each project can be its own git repo.
+projects/*
+!projects/.gitkeep
+!projects/README.md
+
+# Benchmark raw runs and blinded copies (commit benchmarks/report.md only)
+benchmarks/runs/
+benchmarks/blind/
+
+# Secrets & local
+.env
+.env.*
+!.env.example
+node_modules/
+.claude/settings.local.json
+*.log
+
+# Source PDF of the spec (text version lives in docs/spec.md)
+*.pdf
