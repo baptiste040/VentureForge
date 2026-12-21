@@ -1,37 +1,31 @@
-// VentureForge core: paths, project state, JSON helpers. Zero dependencies (Node >= 18).
+// VentureForge core: paths, run state, registers. Zero dependencies (Node >= 18).
+// A "run" is one funnel: one brief (niche or hackathon instructions) -> many ideas -> tested shortlist.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = process.env.VF_ROOT
   ? path.resolve(process.env.VF_ROOT)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const PROJECTS_DIR = path.join(ROOT, 'projects');
-export const TEMPLATE_DIR = path.join(ROOT, 'templates', 'project');
-export const ACTIVE_FILE = path.join(PROJECTS_DIR, '.active');
+export const RUNS_DIR = path.join(ROOT, 'runs');
+export const ACTIVE_FILE = path.join(RUNS_DIR, '.active');
 
-export const MODES = ['venture-studio', 'hackathon'];
-export const PROFILES = ['venture-scale', 'yc-style', 'profitable-saas', 'hackathon', 'deeptech', 'custom'];
-
-export const STAGES = {
-  'venture-studio': [
-    'discovery', 'market', 'competition', 'customer', 'product-hypotheses', 'thesis',
-    'red-team', 'committee', 'decision', 'validation-planning', 'build', 'learning',
-  ],
-  hackathon: [
-    'intake', 'research', 'concepts', 'evaluation', 'red-team', 'recommendation',
-    'spec', 'architecture', 'build', 'qa', 'pitch', 'report',
-  ],
-};
-
-export const OUTCOMES = ['REJECT', 'EXPLORE FURTHER', 'VALIDATE', 'PROTOTYPE', 'BUILD MVP', 'COMMIT'];
-export const APPROVAL_KINDS = ['direction', 'product-spec', 'build', 'launch', 'external-action', 'strategy-change', 'custom'];
+// Idea lifecycle. "killed" can happen from any live status; killed.stage says where.
+export const LIVE = ['new', 'screened', 'attacked', 'finalist'];
+export const STATUSES = [...LIVE, 'killed'];
+export const KILL_STAGES = ['dedupe', 'screen', 'attack', 'selection', 'test'];
+export const VERDICTS = ['pass', 'fail', 'unknown'];
+export const SCREEN_CHECKS = ['exists', 'user', 'fit'];
+export const EVIDENCE_TYPES = ['source', 'user-voice', 'assumption', 'human'];
+export const TEST_KINDS = ['data', 'technical', 'baseline', 'demand'];
+export const TEST_OUTCOMES = ['pass', 'fail', 'inconclusive'];
+export const LANGS = ['fr', 'en'];
 
 export class VFError extends Error {}
 
-export function now() {
-  return new Date().toISOString();
-}
+export const now = () => new Date().toISOString();
+export const nonEmpty = (v) => typeof v === 'string' && v.trim().length > 0;
 
 export function readJSON(file, fallback) {
   if (!fs.existsSync(file)) {
@@ -47,68 +41,15 @@ export function readJSON(file, fallback) {
 
 export function writeJSON(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-}
-
-export function validSlug(slug) {
-  return typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{1,62}$/.test(slug);
-}
-
-export function projectDir(slug) {
-  if (!validSlug(slug)) throw new VFError(`Invalid project slug "${slug}" (use lowercase letters, digits, hyphens).`);
-  return path.join(PROJECTS_DIR, slug);
-}
-
-export function listProjects() {
-  if (!fs.existsSync(PROJECTS_DIR)) return [];
-  return fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && fs.existsSync(path.join(PROJECTS_DIR, d.name, 'state', 'project.json')))
-    .map((d) => d.name)
-    .sort();
-}
-
-export function getActive() {
-  if (!fs.existsSync(ACTIVE_FILE)) return null;
-  const slug = fs.readFileSync(ACTIVE_FILE, 'utf8').trim();
-  return slug && listProjects().includes(slug) ? slug : null;
-}
-
-export function setActive(slug) {
-  fs.mkdirSync(PROJECTS_DIR, { recursive: true });
-  fs.writeFileSync(ACTIVE_FILE, slug + '\n');
-}
-
-export function resolveSlug(slug) {
-  const s = slug || getActive();
-  if (!s) throw new VFError('No project given and no active project. Run: node scripts/vf.mjs init <slug> --mode <mode>');
-  if (!listProjects().includes(s)) throw new VFError(`Unknown project "${s}". Known: ${listProjects().join(', ') || '(none)'}`);
-  return s;
-}
-
-export function p(slug, ...rel) {
-  return path.join(projectDir(slug), ...rel);
-}
-
-export function loadProject(slug) {
-  return readJSON(p(slug, 'state', 'project.json'));
-}
-
-export function saveProject(slug, data) {
-  data.updated_at = now();
-  writeJSON(p(slug, 'state', 'project.json'), data);
-}
-
-export function loadApprovals(slug) {
-  return readJSON(p(slug, 'state', 'approvals.json'), []);
-}
-
-export function hasApproval(slug, kind) {
-  return loadApprovals(slug).some((a) => a.kind === kind && !a.revoked);
-}
-
-export function listFiles(dir, ext = '.md') {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((f) => f.endsWith(ext) && !f.startsWith('_')).map((f) => path.join(dir, f));
+  // Write-then-rename: parallel agents call the CLI at the same time, and a reader must never see half a file.
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; } catch (e) {
+      if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { fs.rmSync(tmp, { force: true }); throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
 }
 
 export function readText(file) {
@@ -117,4 +58,123 @@ export function readText(file) {
 
 export function hasHeading(text, re) {
   return text.split(/\r?\n/).some((line) => /^#{1,6}\s/.test(line) && re.test(line));
+}
+
+export function validSlug(slug) {
+  return typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{1,62}$/.test(slug);
+}
+
+export function runDir(slug) {
+  if (!validSlug(slug)) throw new VFError(`Invalid run slug "${slug}" (use lowercase letters, digits, hyphens).`);
+  return path.join(RUNS_DIR, slug);
+}
+
+export const p = (slug, ...rel) => path.join(runDir(slug), ...rel);
+
+export function listRuns() {
+  if (!fs.existsSync(RUNS_DIR)) return [];
+  return fs.readdirSync(RUNS_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join(RUNS_DIR, d.name, 'state.json')))
+    .map((d) => d.name)
+    .sort();
+}
+
+export function getActive() {
+  if (!fs.existsSync(ACTIVE_FILE)) return null;
+  const slug = fs.readFileSync(ACTIVE_FILE, 'utf8').trim();
+  return slug && listRuns().includes(slug) ? slug : null;
+}
+
+export function setActive(slug) {
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+  fs.writeFileSync(ACTIVE_FILE, slug + '\n');
+}
+
+export function resolveSlug(slug) {
+  const s = slug || getActive();
+  if (!s) throw new VFError('No run given and no active run. Start one: node scripts/vf.mjs init <slug> --title "..."');
+  if (!listRuns().includes(s)) throw new VFError(`Unknown run "${s}". Known: ${listRuns().join(', ') || '(none)'}`);
+  return s;
+}
+
+export const loadState = (slug) => readJSON(p(slug, 'state.json'));
+
+export function saveState(slug, state, event) {
+  state.updated_at = now();
+  if (event) state.log.push({ at: state.updated_at, event });
+  writeJSON(p(slug, 'state.json'), state);
+}
+
+export const loadCriteria = (slug) => readJSON(p(slug, 'criteria.json'), []);
+
+export function criteriaHash(criteria) {
+  return crypto.createHash('sha256').update(JSON.stringify(criteria)).digest('hex').slice(0, 16);
+}
+
+const num = (id) => Number(String(id).replace(/\D+/g, '')) || 0;
+
+// One file per idea (ideas/I7.json) so parallel agents never write the same file.
+export function loadIdeas(slug) {
+  const dir = p(slug, 'ideas');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter((f) => /^I\d+\.json$/.test(f))
+    .map((f) => readJSON(path.join(dir, f)))
+    .sort((a, b) => num(a.id) - num(b.id));
+}
+
+export function loadIdea(slug, id) {
+  if (!/^I\d+$/.test(String(id))) throw new VFError(`"${id}" is not an idea id (expected I<number>).`);
+  const file = p(slug, 'ideas', `${id}.json`);
+  if (!fs.existsSync(file)) throw new VFError(`Unknown idea ${id}.`);
+  return readJSON(file);
+}
+
+export function saveIdea(slug, idea, event) {
+  if (event) idea.history.push({ at: now(), event });
+  writeJSON(p(slug, 'ideas', `${idea.id}.json`), idea);
+}
+
+export function nextIdeaId(slug) {
+  return `I${Math.max(0, ...loadIdeas(slug).map((i) => num(i.id))) + 1}`;
+}
+
+// The startup card: the idea as a project someone could start, in words a newcomer understands.
+export const CARD_FIELDS = ['customer', 'problem', 'product', 'payer', 'first_customers', 'why_now', 'vision', 'hard'];
+export function blankIdea(id, { title, pitch, angle, seed, card }) {
+  const c = card && typeof card === 'object' ? card : {};
+  return {
+    id,
+    title: String(title).trim(),
+    pitch: String(pitch).trim(),
+    angle: String(angle || 'unspecified').trim(),
+    seed: nonEmpty(seed) ? seed.trim() : null,
+    status: 'new',
+    card: Object.fromEntries(CARD_FIELDS.map((k) => [k, nonEmpty(c[k]) ? c[k].trim() : ''])),
+    evidence: [],
+    screen: {
+      exists: { verdict: 'unknown', note: '', queries: [], evidence: [] },
+      user: { verdict: 'unknown', note: '', evidence: [] },
+      fit: { verdict: 'unknown', note: '', criteria: [] },
+      tension: { verdict: 'unknown', level: 0, note: '', queries: [], evidence: [] },
+      venture: { verdict: 'unknown', note: '', evidence: [] },
+    },
+    potential: { level: 0, note: '' },
+    market: { level: 0, note: '', evidence: [] },
+    attack: null,
+    killed: null,
+    rank: null,
+    history: [{ at: now(), event: 'created' }],
+  };
+}
+
+// One directory per test (tests/I7-T1/): test.json is written only by the CLI,
+// the rest of the directory is the tester's workspace (scripts, data, output).
+export function loadTests(slug) {
+  const dir = p(slug, 'tests');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join(dir, d.name, 'test.json')))
+    .map((d) => readJSON(path.join(dir, d.name, 'test.json')))
+    .sort((a, b) => num(a.idea) - num(b.idea) || a.id.localeCompare(b.id, 'en', { numeric: true }));
 }

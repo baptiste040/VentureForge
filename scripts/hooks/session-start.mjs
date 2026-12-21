@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SessionStart hook: inject the active project's persistent state so work resumes
+// SessionStart hook: inject the active run's persistent state so work resumes
 // from files, not from conversation memory. Prints plain text (added to context).
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -12,10 +12,10 @@ const run = (...args) => {
 };
 
 const list = run('list');
-const lines = ['[VentureForge] Projects:', list || 'No projects yet.'];
+const lines = ['[VentureForge] Runs:', list || 'No runs yet.'];
 const status = run('status');
 if (status && !status.startsWith('vf:')) {
-  lines.push('', '[VentureForge] Active project state (from disk — trust this over conversation memory):', status,
-    'Before continuing work on it, read its latest reports/status and decisions/decisions.md (see /venture-forge resume).');
+  lines.push('', '[VentureForge] Active run (from disk — trust this over conversation memory):', status,
+    'To continue it: /venture-forge resume. To start another funnel: /venture-forge <niche or brief>.');
 }
 process.stdout.write(lines.join('\n') + '\n');

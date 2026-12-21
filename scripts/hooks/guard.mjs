@@ -3,10 +3,9 @@
 // permission decision. It is a guardrail that keeps the harness honest, not a security
 // boundary: a determined user (or a model told to evade it) could work around it.
 //
-//  deny  - Claude writing approvals.json / project.json directly (use scripts/vf.mjs)
-//  deny  - writes into a project's implementation/ before a human approved "build"
+//  deny  - direct writes to a run's state.json or a test's test.json (use scripts/vf.mjs,
+//          so criteria stay locked and kill criteria stay as written before the test)
 //  deny  - content that looks like a secret (outside .env files)
-//  ask   - recording an approval (the permission prompt IS the human approval)
 //  ask   - external / irreversible actions: publish, deploy, push, send, spend, delete
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,37 +51,12 @@ function rel(file) {
   return path.relative(ROOT, abs).split(path.sep).join('/');
 }
 
-function projectOf(relPath) {
-  const m = relPath.match(/^projects\/([a-z0-9][a-z0-9-]*)\/(.*)$/);
-  return m ? { slug: m[1], inner: m[2] } : null;
-}
-
-function approvedBuild(slug) {
-  try {
-    const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', slug, 'state', 'approvals.json'), 'utf8'));
-    return list.some((a) => a.kind === 'build' && !a.revoked);
-  } catch { return false; }
-}
-
-function implPath(slug) {
-  try {
-    const pr = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', slug, 'state', 'project.json'), 'utf8'));
-    return (pr.implementation_path || 'implementation').replace(/\\/g, '/').replace(/\/$/, '');
-  } catch { return 'implementation'; }
-}
+const CLI_ONLY = /^runs\/[a-z0-9][a-z0-9-]*\/(state\.json|tests\/[^/]+\/test\.json)$/;
+const CLI_MSG = 'state.json and tests/*/test.json are written only by scripts/vf.mjs (criteria lock, test add, test result), so a kill criterion cannot be rewritten after its test ran. Use the CLI.';
 
 function checkFileWrite(file, content) {
   const r = rel(file);
-  const pj = projectOf(r);
-  if (pj) {
-    if (pj.inner === 'state/approvals.json') out('deny', 'approvals.json is human-only. Ask the user; an approval is recorded with `node scripts/vf.mjs approve <kind> "scope"`, which triggers a permission prompt they must accept.');
-    if (pj.inner === 'state/project.json') out('deny', 'project.json is managed by scripts/vf.mjs (stage, gate, recommend, checkpoint, blocker, cost) so its integrity checks run. Use the CLI.');
-    const ip = implPath(pj.slug);
-    const inImpl = pj.inner === ip || pj.inner.startsWith(ip + '/');
-    if (inImpl && !pj.inner.endsWith('_guide.md') && !approvedBuild(pj.slug)) {
-      out('deny', `Building is conditional. No human "build" approval for project ${pj.slug}. Finish /venture-forge design (product gate), then ask the user to approve: node scripts/vf.mjs approve build "scope" --project ${pj.slug}`);
-    }
-  }
+  if (CLI_ONLY.test(r)) out('deny', CLI_MSG);
   const base = path.basename(r);
   if (content && !/^\.env(\.|$)/.test(base)) {
     for (const [re, label] of SECRET_PATTERNS) {
@@ -92,14 +66,14 @@ function checkFileWrite(file, content) {
 }
 
 function checkBash(cmd) {
-  if (/approvals\.json/.test(cmd) && !/^\s*(cat|type|less|head|tail|jq|node\s+scripts\/vf\.mjs\s+status)\b/.test(cmd)) {
-    out('deny', 'approvals.json is human-only. Use `node scripts/vf.mjs approve` (it triggers a human permission prompt).');
-  }
-  if (/state[\\/]+project\.json/.test(cmd) && /(>|\btee\b|sed\s+-i|\bmv\b|\bcp\b|\brm\b|writeFile)/.test(cmd)) {
-    out('deny', 'project.json is managed by scripts/vf.mjs. Use the CLI.');
-  }
-  if (/vf\.mjs["']?\s+(approve|revoke)\b/.test(cmd)) {
-    out('ask', `HUMAN APPROVAL REQUIRED. Accepting this prompt records your decision: ${cmd.replace(/^.*vf\.mjs["']?\s+/, '')}. Decline if you did not decide this yourself.`);
+  // Only commands that WRITE one of the two files: a redirect into it, or a writing tool naming it.
+  // Reading them (cat, node -e with require, grep) must stay allowed.
+  const OWNED = String.raw`[^\s"'|;&<>]*(state\.json|test\.json)`;
+  const writes = new RegExp(String.raw`>>?\s*["']?${OWNED}`).test(cmd)
+    || new RegExp(String.raw`\b(tee|sed\s+-i\S*|mv|cp|rm|Set-Content|Out-File|Add-Content)\b[^|;&]*${OWNED}`).test(cmd)
+    || new RegExp(String.raw`writeFile(Sync)?\(\s*["'\`]${OWNED}`).test(cmd);
+  if (/runs[\\/]|(^|[\s"'./\\])tests[\\/]/.test(cmd) && writes) {
+    out('deny', CLI_MSG);
   }
   for (const [re, what] of EXTERNAL_BASH) {
     if (re.test(cmd)) out('ask', `This command ${what}. External or irreversible actions need your explicit approval.`);

@@ -5,17 +5,17 @@
       "Bash(node scripts/vf.mjs status:*)",
       "Bash(node scripts/vf.mjs list:*)",
       "Bash(node scripts/vf.mjs lint:*)",
-      "Bash(node scripts/vf.mjs gate:*)",
-      "Bash(node scripts/vf.mjs checkpoint:*)",
-      "Bash(node scripts/vf.mjs decide:*)",
-      "Bash(node scripts/vf.mjs stage:*)",
-      "Bash(node scripts/vf.mjs blocker:*)",
-      "Bash(node scripts/vf.mjs cost:*)",
-      "Bash(node scripts/vf.mjs recommend:*)",
-      "Bash(node scripts/vf.mjs init:*)",
       "Bash(node scripts/vf.mjs use:*)",
-      "Bash(node scripts/kb.mjs:*)",
-      "Bash(node scripts/bench.mjs:*)",
+      "Bash(node scripts/vf.mjs init:*)",
+      "Bash(node scripts/vf.mjs criteria:*)",
+      "Bash(node scripts/vf.mjs ideas:*)",
+      "Bash(node scripts/vf.mjs advance:*)",
+      "Bash(node scripts/vf.mjs kill:*)",
+      "Bash(node scripts/vf.mjs revive:*)",
+      "Bash(node scripts/vf.mjs rank:*)",
+      "Bash(node scripts/vf.mjs test:*)",
+      "Bash(node scripts/vf.mjs report:*)",
+      "Bash(node scripts/vf.mjs help:*)",
       "Bash(node --test:*)"
     ]
   },
@@ -23,7 +23,10 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-start.mjs\"" }
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-start.mjs\""
+          }
         ]
       }
     ],
@@ -31,7 +34,10 @@
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*",
         "hooks": [
-          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard.mjs\"" }
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard.mjs\""
+          }
         ]
       }
     ]

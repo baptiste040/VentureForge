@@ -1,43 +1,40 @@
 #!/usr/bin/env node
-// VentureForge state CLI. Used by the /venture-forge skill, agents and the human.
+// VentureForge funnel CLI. Used by the /venture-forge skill, its agents and the human.
 // Run `node scripts/vf.mjs help` for usage.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import {
-  TEMPLATE_DIR, MODES, PROFILES, STAGES, OUTCOMES, APPROVAL_KINDS, VFError,
-  now, writeJSON, projectDir, listProjects, getActive, setActive, resolveSlug,
-  p, loadProject, saveProject, loadApprovals, hasApproval,
+  ROOT, LIVE, KILL_STAGES, TEST_KINDS, TEST_OUTCOMES, LANGS, VFError,
+  now, nonEmpty, readJSON, writeJSON, runDir, listRuns, getActive, setActive, resolveSlug, p,
+  loadState, saveState, loadCriteria, criteriaHash,
+  loadIdeas, loadIdea, saveIdea, nextIdeaId, blankIdea, loadTests,
 } from './lib/core.mjs';
-import { lintAll, loadRegisters } from './lib/schema.mjs';
-import { runGate, GATES } from './lib/gates.mjs';
+import { lintAll, lintCriteria, lintIdea, lintTest, context } from './lib/lint.mjs';
+import { buildReport, funnel } from './lib/report.mjs';
 
-const HELP = `VentureForge CLI — node scripts/vf.mjs <command>
+const HELP = `VentureForge funnel CLI — node scripts/vf.mjs <command>   (every command accepts --run <slug>)
 
-Projects
-  init <slug> --mode venture-studio|hackathon [--profile a,b] [--title "..."] [--stage s] [--no-git]
-  list                                   list projects (* = active)
-  use <slug>                             set the active project
-  status [slug] [--json]                 project state, gates, approvals, blockers
+Runs
+  init <slug> --title "..." [--lang fr|en]   create runs/<slug>/ and make it the active run
+  list | use <slug> | status [--json]
 
-State
-  stage <stage> [--project slug]         move to a stage (build requires approvals + product gate)
-  checkpoint "note" [--project slug]     record a checkpoint (commits the project repo if any)
-  decide "title" --rationale "..." [--alternatives "..."] [--project slug]
-  blocker add|clear "text" [--project slug]
-  cost --usd N [--tokens N] [--note "..."] [--project slug]
+Criteria (fixed before any idea exists)
+  criteria lock [--relock "reason"]          validate criteria.json and freeze it
 
-Quality
-  lint [slug]                            validate evidence, hypotheses, scorecard, experiments
-  gate <gate> [--project slug] [--record --note "judgment assessment"]
-                                         gates: ${Object.keys(GATES).join(', ')}
-  recommend "<OUTCOME>" --opportunity ID --rationale "..." [--project slug]
-                                         outcomes: ${OUTCOMES.join(' | ')}
+Ideas
+  ideas import <file.json>                   add ideas from a JSON array of {title, pitch, angle, seed, card}
+  advance <id> [<id> ...]                    new -> screened -> attacked -> finalist (checks the work exists)
+  kill <id> --stage ${KILL_STAGES.join('|')} --reason "..." [--evidence E1,E2] [--duplicate-of I3]
+  revive <id> --reason "..."                 undo a kill
+  rank <id,id,...>                           order the finalists, best first
 
-Human control
-  approve <kind> "scope" [--project slug]  kinds: ${APPROVAL_KINDS.join(', ')}
-                                         (the harness hooks force a human permission prompt)
-  revoke <approval-id> [--project slug]
+Tests (kill criteria are written before the test runs and cannot be edited afterwards)
+  test add <idea> --kind ${TEST_KINDS.join('|')} --question "..." --method "..." --kill "..."
+  test result <test-id> --outcome ${TEST_OUTCOMES.join('|')} --result "..." --artifact <path in the run>
+
+Output
+  lint                                       check criteria, ideas and tests
+  report                                     write RESULTS.md from the registers
 `;
 
 function parseArgs(argv) {
@@ -46,27 +43,24 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      const k = a.slice(2);
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) opt[k] = true;
-      else { opt[k] = next; i++; }
+      if (next === undefined || next.startsWith('--')) opt[a.slice(2)] = true;
+      else { opt[a.slice(2)] = next; i++; }
     } else pos.push(a);
   }
   return { pos, opt };
 }
 
-function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
-}
+const NEXT = { new: 'screened', screened: 'attacked', attacked: 'finalist' };
+const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
+const str = (v, name) => { if (!nonEmpty(v)) throw new VFError(`--${name} "..." is required`); return v.trim(); };
 
-function copyDir(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, e.name);
-    const d = path.join(dst, e.name);
-    if (e.isDirectory()) copyDir(s, d);
-    else fs.copyFileSync(s, d);
-  }
+function requireLocked(slug) {
+  const state = loadState(slug);
+  if (!state.criteria_locked) throw new VFError('Criteria are not locked. Write criteria.json from the brief, then: vf criteria lock. Ideas come after the criteria, not before.');
+  const errs = lintCriteria(loadCriteria(slug), state);
+  if (errs.length) throw new VFError(errs.join('\n'));
+  return state;
 }
 
 const cmds = {
@@ -74,252 +68,233 @@ const cmds = {
 
   init({ pos, opt }) {
     const slug = pos[0];
-    const dir = projectDir(slug);
-    if (fs.existsSync(dir)) throw new VFError(`Project "${slug}" already exists. Use: vf use ${slug}`);
-    const mode = opt.mode;
-    if (!MODES.includes(mode)) throw new VFError(`--mode must be one of ${MODES.join(', ')}`);
-    const profiles = String(opt.profile || (mode === 'hackathon' ? 'hackathon' : 'yc-style')).split(',').map((s) => s.trim());
-    for (const pr of profiles) if (!PROFILES.includes(pr)) throw new VFError(`Unknown profile "${pr}". Profiles: ${PROFILES.join(', ')}`);
-    const stage = opt.stage || STAGES[mode][0];
-    if (!STAGES[mode].includes(stage)) throw new VFError(`Stage must be one of ${STAGES[mode].join(', ')}`);
-    copyDir(TEMPLATE_DIR, dir);
+    const dir = runDir(slug);
+    if (fs.existsSync(dir)) throw new VFError(`Run "${slug}" already exists. Use: vf use ${slug}`);
+    const lang = opt.lang || 'fr';
+    if (!LANGS.includes(lang)) throw new VFError(`--lang must be one of ${LANGS.join(', ')}`);
+    for (const d of ['ideas', 'inbox', 'attack', 'tests', 'human']) fs.mkdirSync(path.join(dir, d), { recursive: true });
     const t = now();
-    const project = {
-      schema: 1,
-      slug,
-      title: opt.title || slug,
-      mode,
-      profiles,
-      stage,
-      implementation_path: 'implementation',
-      created_at: t,
-      updated_at: t,
-      gates: Object.fromEntries(Object.keys(GATES).map((g) => [g, { status: 'pending' }])),
-      recommendation: null,
-      blockers: [],
-      checkpoints: [{ at: t, stage, note: 'Project initialized' }],
-      costs: [],
-    };
-    writeJSON(p(slug, 'state', 'project.json'), project);
-    writeJSON(p(slug, 'state', 'approvals.json'), []);
+    writeJSON(path.join(dir, 'state.json'), {
+      schema: 4, slug, title: typeof opt.title === 'string' ? opt.title : slug, lang,
+      created_at: t, updated_at: t, criteria_locked: null, log: [{ at: t, event: 'run created' }],
+    });
+    writeJSON(path.join(dir, 'criteria.json'), []);
+    fs.writeFileSync(path.join(dir, 'brief.md'), '');
     setActive(slug);
-    if (!opt['no-git']) {
-      try {
-        git(dir, 'init', '-q');
-        git(dir, 'add', '-A');
-        git(dir, '-c', 'user.name=VentureForge', '-c', 'user.email=venture-forge@localhost', 'commit', '-q', '-m', 'vf: initialize project');
-      } catch (e) {
-        console.log(`(git init skipped: ${e.message.split('\n')[0]})`);
-      }
-    }
-    console.log(`Created projects/${slug} (mode=${mode}, profiles=${profiles.join('+')}, stage=${stage}). Active project set.`);
+    console.log(`Created runs/${slug}. Active run set. Next: save the brief verbatim in runs/${slug}/brief.md, write criteria.json, then: vf criteria lock`);
   },
 
   list() {
     const active = getActive();
-    const all = listProjects();
-    if (!all.length) return console.log('No projects yet.');
+    const all = listRuns();
+    if (!all.length) return console.log('No runs yet.');
     for (const s of all) {
-      const pr = loadProject(s);
-      console.log(`${s === active ? '*' : ' '} ${s.padEnd(28)} ${pr.mode.padEnd(15)} stage=${pr.stage}${pr.recommendation ? `  rec=${pr.recommendation.outcome}` : ''}`);
+      const f = funnel(loadIdeas(s));
+      console.log(`${s === active ? '*' : ' '} ${s.padEnd(28)} ideas=${f.generated} standing=${f.standing}  ${loadState(s).title}`);
     }
   },
 
   use({ pos }) {
     const slug = resolveSlug(pos[0]);
     setActive(slug);
-    console.log(`Active project: ${slug}`);
+    console.log(`Active run: ${slug}`);
   },
 
   status({ pos, opt }) {
-    const slug = resolveSlug(pos[0] || opt.project);
-    const pr = loadProject(slug);
-    const ap = loadApprovals(slug).filter((a) => !a.revoked);
-    const reg = loadRegisters(slug);
+    const slug = resolveSlug(pos[0] || opt.run);
+    const state = loadState(slug);
+    const ideas = loadIdeas(slug);
+    const tests = loadTests(slug);
+    const f = funnel(ideas);
     const lint = lintAll(slug);
-    const lintCount = Object.values(lint).reduce((n, l) => n + l.length, 0);
+    const problems = Object.values(lint).reduce((n, l) => n + l.length, 0);
+    const by = (st) => ideas.filter((i) => i.status === st).map((i) => i.id);
     const summary = {
-      slug, title: pr.title, mode: pr.mode, profiles: pr.profiles, stage: pr.stage,
-      stage_index: `${STAGES[pr.mode].indexOf(pr.stage) + 1}/${STAGES[pr.mode].length}`,
-      recommendation: pr.recommendation,
-      gates: Object.fromEntries(Object.entries(pr.gates).map(([k, v]) => [k, v.status])),
-      approvals: ap.map((a) => `${a.kind}: ${a.scope}`),
-      blockers: pr.blockers,
-      counts: {
-        evidence: reg.evidence.length,
-        hypotheses: reg.hypotheses.length,
-        critical_open: reg.hypotheses.filter((h) => h.critical && !['validated', 'invalidated'].includes(h.status)).length,
-        opportunities: reg.scorecard.opportunities?.length ?? 0,
-        experiments: reg.experiments.length,
-      },
-      lint_problems: lintCount,
-      last_checkpoint: pr.checkpoints.at(-1),
-      spend_usd: pr.costs.reduce((n, c) => n + (c.usd || 0), 0),
+      slug, title: state.title, lang: state.lang,
+      criteria: { count: loadCriteria(slug).length, locked: Boolean(state.criteria_locked) },
+      funnel: f,
+      waiting: { screen: by('new'), attack: by('screened'), selection: by('attacked') },
+      finalists: ideas.filter((i) => i.status === 'finalist').sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map((i) => ({ id: i.id, title: i.title, rank: i.rank })),
+      tests: { planned: tests.filter((t) => t.status === 'planned').map((t) => t.id), done: tests.filter((t) => t.status === 'done').length },
+      lint_problems: problems,
+      last_event: state.log.at(-1),
     };
     if (opt.json) return console.log(JSON.stringify(summary, null, 2));
-    console.log(`Project ${slug} — ${pr.title}`);
-    console.log(`  mode ${pr.mode} | profiles ${pr.profiles.join('+')} | stage ${pr.stage} (${summary.stage_index})`);
-    if (pr.recommendation) console.log(`  recommendation: ${pr.recommendation.outcome} (${pr.recommendation.opportunity}) — ${pr.recommendation.rationale}`);
-    console.log(`  gates: ${Object.entries(summary.gates).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-    console.log(`  approvals: ${summary.approvals.join(' | ') || 'none'}`);
-    const c = summary.counts;
-    console.log(`  evidence ${c.evidence} | hypotheses ${c.hypotheses} (${c.critical_open} critical unresolved) | opportunities ${c.opportunities} | experiments ${c.experiments}`);
-    if (lintCount) console.log(`  register problems: ${lintCount} (run: node scripts/vf.mjs lint ${slug})`);
-    if (pr.blockers.length) console.log(`  blockers:\n${pr.blockers.map((b) => `    - ${b}`).join('\n')}`);
-    console.log(`  last checkpoint: ${summary.last_checkpoint.at} — ${summary.last_checkpoint.note}`);
-    if (summary.spend_usd) console.log(`  recorded spend: $${summary.spend_usd.toFixed(2)}`);
+    console.log(`Run ${slug} — ${state.title}`);
+    console.log(`  criteria: ${summary.criteria.count} (${summary.criteria.locked ? 'locked' : 'NOT locked'})`);
+    console.log(`  funnel: ${f.generated} generated -> ${f.unique} unique -> ${f.screened} passed screen -> ${f.attacked} survived attack -> ${f.finalists} finalists -> ${f.standing} standing`);
+    const w = summary.waiting;
+    console.log(`  waiting: screen ${w.screen.length}${w.screen.length ? ` (${w.screen.join(' ')})` : ''} | attack ${w.attack.length}${w.attack.length ? ` (${w.attack.join(' ')})` : ''} | selection ${w.selection.length}${w.selection.length ? ` (${w.selection.join(' ')})` : ''}`);
+    if (summary.finalists.length) console.log(`  finalists: ${summary.finalists.map((x) => `${x.rank ? `#${x.rank} ` : ''}${x.id} ${x.title}`).join(' | ')}`);
+    console.log(`  tests: ${summary.tests.done} done, ${summary.tests.planned.length} planned${summary.tests.planned.length ? ` (${summary.tests.planned.join(' ')})` : ''}`);
+    if (problems) console.log(`  register problems: ${problems} (run: node scripts/vf.mjs lint)`);
+    console.log(`  last event: ${summary.last_event.at} — ${summary.last_event.event}`);
   },
 
-  stage({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const pr = loadProject(slug);
-    const st = pos[0];
-    if (!STAGES[pr.mode].includes(st)) throw new VFError(`Stage must be one of ${STAGES[pr.mode].join(', ')}`);
-    if (st === 'build') {
-      const miss = [];
-      if (!hasApproval(slug, 'build')) miss.push('human build approval (vf approve build "...")');
-      if (!runGate(slug, 'product').passed) miss.push('product gate (vf gate product)');
-      if (miss.length) throw new VFError(`Cannot enter build: missing ${miss.join(' and ')}. Building is conditional, not automatic.`);
+  criteria({ pos, opt }) {
+    if (pos[0] !== 'lock') throw new VFError('Usage: criteria lock [--relock "reason"]');
+    const slug = resolveSlug(opt.run);
+    const state = loadState(slug);
+    const criteria = loadCriteria(slug);
+    const errs = lintCriteria(criteria, null);
+    if (!Array.isArray(criteria) || criteria.length === 0) errs.push('criteria.json is empty: write what makes an idea relevant for this brief first');
+    else if (!criteria.some((c) => c.kind === 'must')) errs.push('at least one criterion must be eliminatory (kind "must"), otherwise nothing can be off-brief');
+    if (!nonEmpty(readJSON(p(slug, 'state.json')).title)) errs.push('run has no title');
+    if (!nonEmpty(fs.existsSync(p(slug, 'brief.md')) ? fs.readFileSync(p(slug, 'brief.md'), 'utf8') : '')) errs.push('brief.md is empty: save the brief verbatim before deriving criteria');
+    if (errs.length) throw new VFError(`Criteria not locked:\n  - ${errs.join('\n  - ')}`);
+    if (state.criteria_locked) {
+      if (criteriaHash(criteria) === state.criteria_locked.hash) return console.log('Criteria already locked and unchanged.');
+      if (!nonEmpty(opt.relock)) throw new VFError('Criteria are already locked and criteria.json differs. Changing criteria after seeing ideas biases the funnel; if it is deliberate: criteria lock --relock "reason"');
     }
-    const from = pr.stage;
-    pr.stage = st;
-    pr.checkpoints.push({ at: now(), stage: st, note: `Stage ${from} -> ${st}` });
-    saveProject(slug, pr);
-    console.log(`${slug}: stage ${from} -> ${st}`);
+    state.criteria_locked = { at: now(), hash: criteriaHash(criteria), ...(nonEmpty(opt.relock) ? { relock_reason: opt.relock } : {}) };
+    saveState(slug, state, nonEmpty(opt.relock) ? `criteria re-locked: ${opt.relock}` : `criteria locked (${criteria.length})`);
+    console.log(`Criteria locked (${criteria.length}).`);
   },
 
-  checkpoint({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const pr = loadProject(slug);
-    const note = pos[0] || 'checkpoint';
-    pr.checkpoints.push({ at: now(), stage: pr.stage, note });
-    saveProject(slug, pr);
-    const dir = projectDir(slug);
-    if (fs.existsSync(path.join(dir, '.git'))) {
-      try {
-        git(dir, 'add', '-A');
-        git(dir, '-c', 'user.name=VentureForge', '-c', 'user.email=venture-forge@localhost', 'commit', '-q', '-m', `vf checkpoint [${pr.stage}]: ${note}`);
-        console.log(`Checkpoint committed in projects/${slug}`);
-        return;
-      } catch { /* nothing to commit */ }
+  ideas({ pos, opt }) {
+    if (pos[0] !== 'import' || !pos[1]) throw new VFError('Usage: ideas import <file.json>');
+    const slug = resolveSlug(opt.run);
+    const state = requireLocked(slug);
+    const file = path.resolve(pos[1]);
+    const items = readJSON(file);
+    if (!Array.isArray(items)) throw new VFError('The file must contain a JSON array of {title, pitch, angle}.');
+    const seen = new Map(loadIdeas(slug).map((i) => [i.title.toLowerCase().trim(), i.id]));
+    const added = [];
+    const skipped = [];
+    for (const it of items) {
+      if (!nonEmpty(it?.title) || !nonEmpty(it?.pitch) || it.pitch.trim().length < 30) { skipped.push(`${it?.title ?? '(no title)'}: needs a title and a pitch of >= 30 chars`); continue; }
+      if ((state.schema ?? 2) >= 4 && !['customer', 'problem', 'product', 'vision'].every((k) => nonEmpty(it.card?.[k]))) { skipped.push(`${it.title}: needs a card with customer, problem, product and vision in plain words`); continue; }
+      const key = it.title.toLowerCase().trim();
+      if (seen.has(key)) { skipped.push(`${it.title}: same title as ${seen.get(key)}`); continue; }
+      const idea = blankIdea(nextIdeaId(slug), it);
+      saveIdea(slug, idea);
+      seen.set(key, idea.id);
+      added.push(idea.id);
     }
-    console.log(`Checkpoint recorded for ${slug}`);
+    saveState(slug, state, `imported ${added.length} ideas from ${path.basename(file)}`);
+    console.log(`Imported ${added.length} ideas${added.length ? ` (${added[0]}..${added.at(-1)})` : ''}.`);
+    for (const s of skipped) console.log(`  skipped — ${s}`);
   },
 
-  decide({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const title = pos[0];
-    if (!title || !opt.rationale) throw new VFError('Usage: decide "title" --rationale "..." [--alternatives "..."] [--evidence E1,E2]');
-    const pr = loadProject(slug);
-    const file = p(slug, 'decisions', 'decisions.md');
-    const n = (fs.readFileSync(file, 'utf8').match(/^## D\d+/gm) || []).length + 1;
-    const entry = `\n## D${n} — ${title}\n- Date: ${now()}\n- Stage: ${pr.stage}\n- Decision: ${title}\n- Rationale: ${opt.rationale}\n` +
-      (opt.alternatives ? `- Alternatives considered: ${opt.alternatives}\n` : '') +
-      (opt.evidence ? `- Evidence: ${opt.evidence}\n` : '') +
-      `- Revisit if: ${opt.revisit || '(not specified)'}\n`;
-    fs.appendFileSync(file, entry);
-    console.log(`Logged D${n} in projects/${slug}/decisions/decisions.md`);
+  advance({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = requireLocked(slug);
+    if (!pos.length) throw new VFError('Usage: advance <id> [<id> ...]');
+    const ctx = context(slug);
+    const moved = [];
+    let failed = false;
+    for (const id of pos) {
+      const idea = loadIdea(slug, id);
+      const to = NEXT[idea.status];
+      if (!to) { console.log(`${id}: cannot advance from "${idea.status}"`); failed = true; continue; }
+      const errs = lintIdea(slug, { ...idea, status: to }, ctx);
+      if (errs.length) { console.log(`${id}: NOT advanced to ${to}\n${errs.map((e) => `   - ${e}`).join('\n')}`); failed = true; continue; }
+      const from = idea.status;
+      idea.status = to;
+      saveIdea(slug, idea, `${from} -> ${to}`);
+      moved.push(`${id} -> ${to}`);
+    }
+    if (moved.length) { saveState(slug, state, `advanced: ${moved.join(', ')}`); console.log(`Advanced: ${moved.join(', ')}`); }
+    if (failed) process.exitCode = 1;
   },
 
-  blocker({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const pr = loadProject(slug);
-    const [action, text] = pos;
-    if (action === 'add' && text) pr.blockers.push(text);
-    else if (action === 'clear') pr.blockers = text ? pr.blockers.filter((b) => b !== text) : [];
-    else throw new VFError('Usage: blocker add "text" | blocker clear ["text"]');
-    saveProject(slug, pr);
-    console.log(`Blockers: ${pr.blockers.length ? pr.blockers.join(' | ') : 'none'}`);
+  kill({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = requireLocked(slug);
+    const idea = loadIdea(slug, pos[0]);
+    if (!LIVE.includes(idea.status)) throw new VFError(`${idea.id} is already ${idea.status}.`);
+    if (!KILL_STAGES.includes(opt.stage)) throw new VFError(`--stage must be one of ${KILL_STAGES.join(', ')}`);
+    const killed = { stage: opt.stage, reason: str(opt.reason, 'reason'), evidence: list(opt.evidence), from: idea.status, at: now() };
+    if (opt['duplicate-of']) killed.duplicate_of = opt['duplicate-of'];
+    const next = { ...idea, status: 'killed', killed, rank: null };
+    const errs = lintIdea(slug, next, context(slug));
+    if (errs.length) throw new VFError(`${idea.id} NOT killed — the kill is not justified in the register yet:\n${errs.map((e) => `   - ${e}`).join('\n')}`);
+    saveIdea(slug, next, `killed at ${opt.stage}: ${killed.reason}`);
+    saveState(slug, state, `${idea.id} killed at ${opt.stage}`);
+    console.log(`${idea.id} killed at ${opt.stage}.`);
   },
 
-  cost({ opt }) {
-    const slug = resolveSlug(opt.project);
-    const pr = loadProject(slug);
-    const entry = { at: now(), usd: Number(opt.usd || 0), tokens: opt.tokens ? Number(opt.tokens) : undefined, note: opt.note || '' };
-    if (Number.isNaN(entry.usd)) throw new VFError('--usd must be a number');
-    pr.costs.push(entry);
-    saveProject(slug, pr);
-    console.log(`Recorded cost $${entry.usd} for ${slug}`);
+  revive({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = loadState(slug);
+    const idea = loadIdea(slug, pos[0]);
+    if (idea.status !== 'killed') throw new VFError(`${idea.id} is not killed.`);
+    const reason = str(opt.reason, 'reason');
+    const was = idea.killed;
+    idea.status = was.from || 'new';
+    idea.killed = null;
+    saveIdea(slug, idea, `revived (was killed at ${was.stage}: ${was.reason}) — ${reason}`);
+    saveState(slug, state, `${idea.id} revived: ${reason}`);
+    console.log(`${idea.id} revived to "${idea.status}". Fix the register entries that justified the kill, then lint.`);
+  },
+
+  rank({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = loadState(slug);
+    const ids = list(pos[0]);
+    if (!ids.length) throw new VFError('Usage: rank <id,id,...> (best first)');
+    const finalists = loadIdeas(slug).filter((i) => i.status === 'finalist');
+    const known = new Set(finalists.map((i) => i.id));
+    for (const id of ids) if (!known.has(id)) throw new VFError(`${id} is not a finalist.`);
+    if (new Set(ids).size !== ids.length) throw new VFError('An id appears twice.');
+    for (const i of finalists) { i.rank = ids.includes(i.id) ? ids.indexOf(i.id) + 1 : null; saveIdea(slug, i, i.rank ? `ranked #${i.rank}` : 'unranked'); }
+    saveState(slug, state, `ranked: ${ids.join(' > ')}`);
+    console.log(`Ranking recorded: ${ids.join(' > ')}`);
+  },
+
+  test({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = loadState(slug);
+    if (pos[0] === 'add') {
+      const idea = loadIdea(slug, pos[1]);
+      if (!['attacked', 'finalist'].includes(idea.status)) throw new VFError(`${idea.id} is "${idea.status}". Real tests are for ideas that survived the attack.`);
+      if (!TEST_KINDS.includes(opt.kind)) throw new VFError(`--kind must be one of ${TEST_KINDS.join(', ')}`);
+      const n = loadTests(slug).filter((t) => t.idea === idea.id).length + 1;
+      const t = {
+        id: `${idea.id}-T${n}`, idea: idea.id, kind: opt.kind,
+        question: str(opt.question, 'question'), method: str(opt.method, 'method'), kill_criteria: str(opt.kill, 'kill'),
+        registered_at: now(), status: 'planned', outcome: null, result: null, artifact: null,
+      };
+      writeJSON(p(slug, 'tests', t.id, 'test.json'), t);
+      saveState(slug, state, `test ${t.id} registered`);
+      return console.log(`Registered ${t.id}. Workspace: runs/${slug}/tests/${t.id}/ — the kill criterion is now fixed.`);
+    }
+    if (pos[0] === 'result') {
+      const file = p(slug, 'tests', String(pos[1]), 'test.json');
+      if (!pos[1] || !fs.existsSync(file)) throw new VFError(`Unknown test ${pos[1]}.`);
+      const t = readJSON(file);
+      if (t.status === 'done') throw new VFError(`${t.id} already has a result (${t.outcome}). Register a new test instead of rewriting one.`);
+      if (!TEST_OUTCOMES.includes(opt.outcome)) throw new VFError(`--outcome must be one of ${TEST_OUTCOMES.join(', ')}`);
+      const artifact = path.relative(runDir(slug), path.resolve(runDir(slug), str(opt.artifact, 'artifact'))).split(path.sep).join('/');
+      if (artifact.startsWith('..')) throw new VFError('--artifact must be a path inside the run directory.');
+      const done = { ...t, status: 'done', outcome: opt.outcome, result: str(opt.result, 'result'), artifact, done_at: now() };
+      const errs = lintTest(slug, done, new Set(loadIdeas(slug).map((i) => i.id)));
+      if (errs.length) throw new VFError(`Result NOT recorded:\n${errs.map((e) => `   - ${e}`).join('\n')}`);
+      writeJSON(file, done);
+      saveState(slug, state, `test ${t.id}: ${opt.outcome}`);
+      return console.log(`${t.id}: ${opt.outcome} recorded.${opt.outcome === 'fail' ? ` The kill criterion was met: kill ${t.idea} (--stage test) unless you can say why not.` : ''}`);
+    }
+    throw new VFError('Usage: test add <idea> ... | test result <test-id> ...');
   },
 
   lint({ pos, opt }) {
-    const slug = resolveSlug(pos[0] || opt.project);
-    const res = lintAll(slug);
+    const slug = resolveSlug(pos[0] || opt.run);
     let n = 0;
-    for (const [k, errs] of Object.entries(res)) {
+    for (const [k, errs] of Object.entries(lintAll(slug))) {
       console.log(`${errs.length ? 'FAIL' : 'ok  '} ${k}`);
       for (const e of errs) { console.log(`     - ${e}`); n++; }
     }
     if (n) process.exitCode = 1;
   },
 
-  gate({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const gate = pos[0];
-    const res = runGate(slug, gate);
-    console.log(`Gate "${gate}" for ${slug}: ${res.passed ? 'mechanical checks PASS' : 'FAIL'}`);
-    for (const c of res.checks) console.log(`  [${c.ok ? 'x' : ' '}] ${c.name}${!c.ok && c.detail ? ` — ${c.detail}` : ''}`);
-    console.log('  Judgment criteria (Venture Manager must assess and write in --note):');
-    for (const j of res.judgment) console.log(`   - ${j}`);
-    if (opt.record) {
-      if (!res.passed) { process.exitCode = 1; throw new VFError('Not recorded: mechanical checks fail.'); }
-      if (typeof opt.note !== 'string' || opt.note.length < 40) throw new VFError('Recording a gate needs --note with a real assessment of the judgment criteria (>= 40 chars).');
-      const pr = loadProject(slug);
-      pr.gates[gate] = { status: 'passed', at: now(), note: opt.note };
-      pr.checkpoints.push({ at: now(), stage: pr.stage, note: `Gate ${gate} passed` });
-      saveProject(slug, pr);
-      console.log(`Recorded: gate ${gate} passed.`);
-    } else if (!res.passed) process.exitCode = 1;
-  },
-
-  recommend({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const outcome = String(pos[0] || '').toUpperCase();
-    if (!OUTCOMES.includes(outcome)) throw new VFError(`Outcome must be one of: ${OUTCOMES.join(', ')}`);
-    if (!opt.rationale) throw new VFError('--rationale is required');
-    const pr = loadProject(slug);
-    const reg = loadRegisters(slug);
-    const opp = (reg.scorecard.opportunities || []).find((o) => o.id === opt.opportunity);
-    if (outcome !== 'REJECT' && !opp) throw new VFError('--opportunity must name an opportunity id from opportunities/scorecard.json');
-    if (['PROTOTYPE', 'BUILD MVP', 'COMMIT'].includes(outcome)) {
-      if (pr.gates.strategy?.status !== 'passed') throw new VFError(`${outcome} requires the strategy gate to be recorded as passed.`);
-      const open = (opp.critical_risks || []).filter((r) => r.status === 'open');
-      if (open.length) throw new VFError(`${outcome} blocked: unresolved critical risks — ${open.map((r) => r.risk).join(' | ')}. A high score never overrides a critical risk.`);
-    }
-    if (['BUILD MVP', 'COMMIT'].includes(outcome) && pr.mode !== 'hackathon') {
-      const need = outcome === 'COMMIT' ? 3 : 2;
-      const crit = reg.hypotheses.filter((h) => h.critical);
-      const weak = crit.filter((h) => h.status !== 'validated' || h.validation_level < need);
-      if (!crit.length || weak.length) {
-        throw new VFError(`${outcome} requires every critical hypothesis validated at level >= ${need} (real customer/commercial evidence). Not yet: ${weak.map((h) => h.id).join(', ') || 'no critical hypotheses defined'}. Consider VALIDATE or PROTOTYPE.`);
-      }
-    }
-    pr.recommendation = { outcome, opportunity: opt.opportunity || null, rationale: opt.rationale, at: now() };
-    pr.checkpoints.push({ at: now(), stage: pr.stage, note: `Recommendation: ${outcome}` });
-    saveProject(slug, pr);
-    console.log(`Recommendation recorded: ${outcome}. It is a recommendation — the human decides.`);
-  },
-
-  approve({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const [kind, scope] = pos;
-    if (!APPROVAL_KINDS.includes(kind)) throw new VFError(`Kind must be one of ${APPROVAL_KINDS.join(', ')}`);
-    if (!scope) throw new VFError('Give the approved scope in quotes, e.g. approve build "MVP per product/spec.md v1"');
-    const list = loadApprovals(slug);
-    const a = { id: `A${list.length + 1}`, kind, scope, approved_at: now(), via: 'vf approve (human permission prompt)' };
-    list.push(a);
-    writeJSON(p(slug, 'state', 'approvals.json'), list);
-    console.log(`Approval ${a.id} recorded: ${kind} — ${scope}`);
-  },
-
-  revoke({ pos, opt }) {
-    const slug = resolveSlug(opt.project);
-    const list = loadApprovals(slug);
-    const a = list.find((x) => x.id === pos[0]);
-    if (!a) throw new VFError(`No approval ${pos[0]}`);
-    a.revoked = now();
-    writeJSON(p(slug, 'state', 'approvals.json'), list);
-    console.log(`Revoked ${a.id} (${a.kind}).`);
+  report({ pos, opt }) {
+    const slug = resolveSlug(pos[0] || opt.run);
+    const n = Object.values(lintAll(slug)).reduce((a, l) => a + l.length, 0);
+    if (n) throw new VFError(`Report not written: ${n} register problem(s). Run: vf lint`);
+    const state = loadState(slug);
+    fs.writeFileSync(p(slug, 'RESULTS.md'), buildReport(slug));
+    saveState(slug, state, 'RESULTS.md written');
+    console.log(`Wrote ${path.relative(ROOT, p(slug, 'RESULTS.md')).split(path.sep).join('/')}`);
   },
 };
 

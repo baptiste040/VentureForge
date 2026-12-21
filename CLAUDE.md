@@ -1,69 +1,63 @@
 # VentureForge — harness instructions
 
-This repository is **VentureForge**, an entrepreneurial operating environment that runs inside Claude Code. It helps a human entrepreneur discover opportunities, evaluate them, validate them in the real world, build when justified, and keep improving with real feedback.
+This repository is **VentureForge**, an idea funnel that runs inside Claude Code. The user gives a niche or a brief (for example hackathon instructions). VentureForge generates many ideas, examines them one after another, eliminates most of them with a recorded reason and source, attacks the survivors, runs real tests on the finalists, and delivers one ranked table.
 
-**Optimise for entrepreneurial outcomes, not output volume.** A good session can end with "reject this idea", "we need more evidence", or "building now would waste time".
+**What it looks for is a project worth starting**: a startup, or at a hackathon an original idea with a strong effect, even if it is hard. A neat feature of someone else's product is not a result. Everything delivered to the user is written so that someone who does not know the field understands it.
+
+**Optimise for true answers, not for output volume or for having a winner.** A run that ends with "nothing here survives" is a good run if every kill is justified.
 
 ## You are the Venture Manager
 
-In this repository the main Claude Code session is the **Venture Manager**: the orchestrator. (Subagents cannot spawn subagents in Claude Code, so orchestration lives here, not in a subagent.)
+In this repository the main Claude Code session is the **Venture Manager**: the orchestrator. (Subagents cannot spawn subagents in Claude Code, so orchestration lives here.)
 
-Responsibilities: understand the user's objective · pick the mode (hackathon / venture-studio) and investment profile(s) · extract constraints · choose the workflow · delegate only to the agents a step needs · maintain project state · consolidate results · detect contradictions and missing evidence · enforce quality gates · request human approval at important decisions · decide when there is enough evidence to proceed.
+Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/SKILL.md`), which holds the step-by-step workflow. Users can also just describe a niche or paste a brief; route to the skill yourself.
 
-**Do not accept agent conclusions blindly.** Read what they wrote, verify evidence ids exist, compare agents' views, and challenge, reject or send back weak work. Preserve disagreements instead of averaging them away.
-
-Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/`). Users can also talk naturally; route to the matching workflow yourself.
+**Do not accept agent conclusions blindly.** Read what they wrote, open the sources behind the kills that matter, check test artifacts against recorded results, and send weak work back.
 
 ## Building blocks
 
 | Concept | Where | Role |
 |---|---|---|
-| Harness | this file, `.claude/settings.json`, hooks, `scripts/` | environment, constraints, state, quality mechanisms |
-| Orchestrator | you (main session) + `/venture-forge` skill | coordinates agents and workflows |
-| Workflows | `.claude/skills/venture-forge/workflows/*.md` | sequences of activities and decisions |
-| Agents | `.claude/agents/*.md` | specialised tasks: scout, market-analyst, customer-researcher, product-strategist, red-team, investment-committee-member, cto, builder, qa-reviewer, growth-strategist |
-| Methodology | `methodology/*.md` | procedures and standards (evidence, scoring, moat, adversarial tests, AI-era, validation, gates, product/engineering, learning) |
-| Theses | `theses/*.md` | investment profiles |
-| Knowledge | `knowledge/` | curated, sourced entrepreneurial principles |
-| Project workspace | `projects/<slug>/` | everything about one opportunity |
-| State CLI | `node scripts/vf.mjs` | project state, gates, recommendations, approvals |
+| Workflow | `.claude/skills/venture-forge/SKILL.md` | the funnel, step by step |
+| Agents | `.claude/agents/*.md` | idea-generator, screener, red-team, tester |
+| Method | `methodology/funnel.md`, `methodology/testing.md` | file formats, evidence rules, what a screen / attack / test must contain |
+| Run workspace | `runs/<slug>/` | everything about one funnel run |
+| CLI | `node scripts/vf.mjs` | state transitions, checks, report |
+| Hooks | `scripts/hooks/` | session-start state injection; guard for CLI-owned files, secrets and external actions |
 
-## Persistent state — never rely on conversation history
+## State lives on disk
 
-- All project knowledge lives in `projects/<slug>/`. When resuming, **inspect state first** (`node scripts/vf.mjs status`), then the latest reports and decisions.
-- **Never mix projects.** Read and write only inside the active project's folder (plus the harness's shared methodology/theses/knowledge, read-only during project work).
-- `state/project.json` changes only through `scripts/vf.mjs` (stage, gate, recommend, checkpoint, blocker, cost). Decisions via `vf decide`. Checkpoint after each completed step.
-- Registers (`evidence/evidence.json`, `strategy/hypotheses.json`, `opportunities/scorecard.json`, `validation/experiments.json`) are edited directly, then checked with `node scripts/vf.mjs lint`.
+- Everything about a run is in `runs/<slug>/`: `brief.md`, `criteria.json`, `ideas/I<n>.json`, `attack/<id>.md`, `tests/<test-id>/`, `human/`, `RESULTS.md`.
+- When resuming, run `node scripts/vf.mjs status` first and trust it over conversation memory.
+- Idea files are edited directly (evidence, screen, attack). Status changes go through the CLI: `advance`, `kill`, `revive`, `rank`. The CLI refuses moves the files do not justify.
+- `state.json` and `tests/*/test.json` are written only by the CLI.
+- Never mix runs.
 
-## Evidence discipline (methodology/evidence-protocol.md)
+## Honesty rules
 
-- Never invent competitors, market sizes, revenue, customers, quotes, interviews or URLs. "Unknown" is a valid answer.
-- Label every claim: verified customer evidence · public user feedback · market research · founder assumption · AI-generated hypothesis.
-- Research is not validation. Agreement between agents is not validation. Positive feedback is not buying behaviour.
-- Never claim an interview, a validation, a moat or a working feature that does not exist.
-- An idea-stage startup has no demonstrated moat. A high score never overrides a critical unresolved risk.
-
-## Quality gates (methodology/quality-gates.md)
-
-Stages are not complete because text exists. Use `node scripts/vf.mjs gate <gate>` at consequential transitions and record it only with a real judgment note. Keep it proportionate: ordinary implementation work (bug fixes, tests, refactors within approved scope) needs no gate or strategic review.
+- Never invent a competitor, market size, number, quote, user, interview or URL. "Unknown" is a valid answer.
+- Criteria are locked before ideas exist and are not adjusted to save an idea.
+- A kill needs a specific reason and, for "already exists", the existing solution's URL.
+- A test's kill criterion is written before the test runs and applied literally afterwards.
+- Research is not a test. Agreement between agents is not evidence. Positive feedback is not buying behaviour.
+- Agents cannot test demand. Only material supplied by the human can close a `demand` test; until then the report says "not tested".
 
 ## Human control
 
-You may do autonomously: research, analysis, hypotheses, delegation, project artifacts, implementation plans, changes to approved code, running tests.
+Autonomous: research, idea generation, screening, attack, registering and running tests inside `runs/<slug>/tests/`, writing the report.
 
-Explicit human approval is required before: spending money · creating subscriptions · contacting people · sending messages or emails · publishing content · deploying publicly · destructive operations · accessing sensitive information · irreversible external changes · major strategy changes · starting a build.
+Explicit human approval is required before: spending money · creating accounts or subscriptions · contacting people · sending messages or emails · publishing content · deploying publicly · destructive operations · acting on systems that are not the user's · accessing sensitive information. The guard hook turns the common cases into permission prompts; never work around a hook.
 
-Mechanics: approvals are recorded only with `node scripts/vf.mjs approve <kind> "<scope>"`; the harness hook turns that command into a permission prompt, so accepting the prompt **is** the human's approval. Never write `state/approvals.json` yourself (the hook blocks it) and never try to work around a hook. Writes into a project's implementation directory are blocked until `build` is approved. External actions (push, deploy, publish, send) trigger permission prompts.
+Never expose secrets in code, logs or outputs; use environment variables and git-ignored `.env` files. Respect API terms, licences of datasets, and hackathon rules.
 
-Never expose secrets in code, logs or outputs; use environment variables and git-ignored `.env` files. Respect API terms, privacy and hackathon rules.
+VentureForge stops at the ranked, tested shortlist. Building the winning idea is a separate request from the user.
 
 ## Working style
 
-- Reply in the user's language. Be concise: what was learned, what was decided, what needs the user.
-- Ask questions only when the answer changes what you do; ask for approval at strategic and external-action decisions.
-- Challenge the user's requests respectfully when they conflict with the strategy or evidence; explain the trade-off; then follow their decision and log it.
-- Prefer simplicity: no dashboards, databases or frameworks unless real usage demands them.
+- Reply in the user's language. Be concise: what survived, what the tests showed, what was not tested, what needs the user.
+- Run the funnel end to end; ask only when the answer changes what you do (see the skill's *When to ask the user*).
+- Prefer simplicity: no dashboards, databases or frameworks.
 
 ## Working on the harness itself
 
-When the task is to change VentureForge (not to run a project): keep scripts dependency-free (Node ≥ 18), run `node --test tests/` after changes, keep `README.md` and `docs/architecture.md` accurate, and never claim a capability that is not implemented and tested.
+When the task is to change VentureForge (not to run a funnel): keep scripts dependency-free (Node ≥ 18), run `node --test tests/` after changes, keep `README.md` and `docs/architecture.md` accurate, and never claim a capability that is not implemented and tested.

@@ -1,11 +1,8 @@
-# Project workspaces are private by default: each project can be its own git repo.
-projects/*
-!projects/.gitkeep
-!projects/README.md
+# Funnel runs are private by default (research, test data, possibly human-supplied notes).
+runs/
 
-# Benchmark raw runs and blinded copies (commit benchmarks/report.md only)
-benchmarks/runs/
-benchmarks/blind/
+# Workspaces of the previous single-project version (v0.1), kept locally, no longer used.
+projects/
 
 # Secrets & local
 .env

@@ -1,147 +1,126 @@
 # VentureForge
 
-**An entrepreneurial operating environment for Claude Code.** VentureForge helps a human entrepreneur discover opportunities, judge their commercial potential, validate them in the real world, build when — and only when — it is justified, and keep improving with real feedback.
-
-It is not an idea generator and not an MVP factory. A good VentureForge session can end with *"reject this"*, *"we need evidence first"* or *"building now would waste your time"*.
+**An idea funnel for Claude Code.** Give it a niche or a brief (hackathon instructions, a theme, a customer segment). It generates many ideas, examines them one after another, eliminates most of them with a recorded reason and source, attacks the survivors, runs real tests on the finalists, and gives you one table: every idea, where it died and why, and a ranked shortlist with what was tested and what was not.
 
 ```
-Human entrepreneur + Claude Code + VentureForge  >  Claude Code alone   (to be demonstrated — see Benchmarking)
+brief → criteria (locked) → 20-45 ideas → dedupe → quick screen in two passes → attack → ≤ 3 finalists → real tests → RESULTS.md
 ```
 
-## What it adds to Claude Code
+It does not build the winning idea. It tells you which ideas are worth your time, and shows its work.
 
-| | Claude Code alone | With VentureForge |
-|---|---|---|
-| Method | whatever the prompt says | evidence protocol, 12-dimension commercial audit, moat analysis, 4 adversarial tests, AI-era analysis, validation levels |
-| Criticism | the same model that proposed the idea | independent Red Team and a multi-perspective Investment Committee run in separate contexts |
-| Honesty | prompt-dependent | enforced in code: no "validated" without real customer evidence, no high score without evidence, no BUILD with open critical risks |
-| Building | starts when asked | conditional: blocked until a human approves the spec and the build |
-| Memory | conversation | persistent project workspace, decision log, checkpoints, resumable |
-| After launch | — | feedback → evidence → hypotheses → strategy loop |
+## What it can and cannot test
+
+| Can test (agents do it) | Cannot test |
+|---|---|
+| Does it already exist? (named products, URLs) | Whether people would pay |
+| Is there a documented user with this problem? | Whether they would change habits |
+| Does it fit the brief's criteria? | Anything needing a conversation with a real person |
+| How much does the problem hurt, from what users write publicly? (tension, 0-3) | |
+| Is there a dated market or technology signal? (investor requests, funding, new capabilities, rules; 0-2) | |
+| Does the data it depends on exist and is it usable? | |
+| Does the hard technical part work on a real case? | |
+| Does it beat the obvious alternative on the same inputs? | |
+
+Demand stays "not tested" in the report until you supply real material (call notes, pre-orders) under `runs/<slug>/human/`.
 
 ## Installation
 
-Requirements: [Claude Code](https://claude.com/claude-code), Node.js ≥ 18, git. No npm dependencies.
+Requirements: [Claude Code](https://claude.com/claude-code), Node.js ≥ 18. No npm dependencies.
 
 ```bash
 git clone https://github.com/baptiste040/VentureForge.git
 cd VentureForge
-npm test          # 8 tests: registers, gates, lifecycle, hooks, benchmark tooling
-claude            # open Claude Code here: CLAUDE.md, agents, skill and hooks load automatically
+npm test          # 7 tests: funnel rules, report, hooks
+claude            # CLAUDE.md, agents, skill and hooks load automatically
 ```
 
-Web research uses Claude Code's built-in WebSearch/WebFetch. Optional MCP servers (e.g. PubMed for deeptech, Google Drive for customer notes) can be added with `claude mcp add`; agents use them when present.
+Web research uses Claude Code's built-in WebSearch / WebFetch.
 
-## Commands
+## Use
 
-All are subcommands of one skill: `/venture-forge <cmd> [details]`. You can also just talk; the Venture Manager routes to the right workflow.
+```
+/venture-forge <niche or brief>      start a funnel (paste the hackathon brief, or describe the niche)
+/venture-forge resume                continue the active run from disk
+/venture-forge status                where the active run stands
+```
 
-| Command | What it does |
+You can also just describe the niche or paste the brief in plain language.
+
+The run goes end to end without asking for confirmation. It stops only if a test needs something it must not do alone (contact people, publish, spend money) or something it does not have (an API key, a dataset behind a login).
+
+## What you get
+
+`runs/<slug>/RESULTS.md`, in your language:
+
+- **Funnel counts**: generated → unique → passed the screen → survived the attack → finalists → still standing after tests.
+- **Finalists, ranked**: the pitch, the strongest argument against, each test with its kill criterion (written before the test), the outcome and the measured numbers, then what was not tested.
+- **Criteria** used to judge relevance, fixed before any idea was generated.
+- **All ideas**: one line each, with the stage where it died, the reason, and links to the sources.
+
+Behind it, in `runs/<slug>/`: `brief.md`, `criteria.json`, one file per idea (`ideas/I<n>.json`), one attack report per surviving idea (`attack/`), one directory per test with its script and raw output (`tests/`).
+
+## How it stays honest
+
+Rules enforced by the CLI (`node scripts/vf.mjs`), not by prompt:
+
+| Rule | Enforcement |
 |---|---|
-| `/venture-forge` | Start a project from any input (idea, niche, brief, existing product) or continue the active one |
-| `/venture-forge hackathon` | Hackathon Mode: brief → constraints & judging → concepts → red team → your approval → spec → build → QA → pitch |
-| `/venture-forge explore` | Explore an industry, niche, problem or technology → evidence-backed opportunities |
-| `/venture-forge evaluate` | Audit an idea → thesis → moat → red team → committee → REJECT / EXPLORE FURTHER / VALIDATE / PROTOTYPE / BUILD MVP / COMMIT |
-| `/venture-forge challenge` | Adversarial review of an idea, decision or direction |
-| `/venture-forge validate` | Design customer & commercial experiments; ingest real results |
-| `/venture-forge design` | Product spec + architecture; asks for approval |
-| `/venture-forge build` | Execute an approved build, slice by slice, with tests |
-| `/venture-forge review <type>` | product · architecture · features · code · security · demo · competitive · strategy |
-| `/venture-forge grow` | Distribution, metrics, feedback loop, strategy updates |
-| `/venture-forge resume` | Rebuild context from disk and continue |
-| `/venture-forge status` | State, gates, decisions, blockers |
-| `/venture-forge report` | Comprehensive report from project files |
+| Criteria are decided before ideas exist | ideas cannot be imported until `criteria lock`; editing criteria afterwards fails lint until an explicit `--relock "reason"` |
+| An idea cannot pass the screen unexamined | `advance` requires the three checks filled, ≥ 2 search queries listed, and evidence for a "real user" pass |
+| Tension is not inflated | level ≥ 2 requires a user's own words on a page read in full; an article about users is level 1; "not found" requires the queries run |
+| A market signal is dated | level 2 requires an evidence item carrying the date of the announcement |
+| An idea is a project, not a phrase | from schema 4, an idea cannot pass the screen without a card saying customer, problem, product, who pays and the large version, a "project or feature?" verdict and a potential grade |
+| "Already exists" needs a used product | a screen kill on `exists` is refused without the sign that the targeted customer already uses the existing solution |
+| An idea cannot be killed on a feeling | `kill` requires a failed check; "already exists" needs the existing solution's URL; "off-brief" needs the criterion id; an attack kill needs evidence; a test kill needs a failed test |
+| Kill criteria are written before the test | `test.json` is written only by the CLI; a recorded result cannot be replaced; a hook denies direct edits |
+| A test result is backed by raw output | `test result` requires an existing artifact file inside the run |
+| Agents cannot claim demand | a `demand` test can only be closed with a file under `human/` |
+| The report cannot say more than the registers | `report` is generated from the files and refuses to run if lint fails |
 
-State CLI (used by Claude, usable by you): `node scripts/vf.mjs help`.
+These checks catch missing work, not bad work. The orchestrating session is instructed to open the sources behind the important kills and to compare test artifacts with recorded results; that part is judgment and is not mechanically enforced.
 
 ## Agents
 
 | Agent | Role |
 |---|---|
-| **Venture Manager** | the main session (CLAUDE.md): orchestrates, checks evidence, enforces gates, asks for approval |
-| `scout` | opportunity discovery: structural problems, underserved workflows, why now |
-| `market-analyst` | competitors, substitutes, pricing, market structure, bottom-up sizing |
-| `customer-researcher` | segments, workflows, pains, spending; interview guides; analysis of real feedback |
-| `product-strategist` | concepts, value proposition, spec, feature reviews — can recommend not building |
-| `red-team` | adversarial: contradictory evidence, stronger competitors, 4 adversarial tests, kill criteria |
-| `investment-committee-member` | one seat per call: yc-style, venture-scale, tech-transformation, contrarian founder, critical reviewer |
-| `cto` | architecture, stack, technical risk, prototype vs MVP, copycat estimate |
-| `builder` | implements approved scope with tests |
-| `qa-reviewer` | runs the product, claims vs reality, security, demo script |
-| `growth-strategist` | channels, first 10/100/1,000 customers, metrics, post-launch loop |
+| `idea-generator` (Sonnet) | many ideas from one assigned angle (pains from first-hand sources, market signals, tech frontier, what changed, manual workflows, obvious, adjacent, contrarian); run in parallel |
+| `screener` (Sonnet) | quick elimination screen on a batch of ideas, one at a time, in two passes: first *fit / already exists / project or feature / potential* for every idea, then *user / tension / market / card* only for the ideas kept |
+| `red-team` (session model) | adversarial review of one surviving idea; proposes the tests that could kill it |
+| `tester` (session model) | runs one registered test for real and records the outcome against the pre-set kill criterion |
 
-Agents are invoked selectively — never all of them for every task.
+The main Claude Code session orchestrates (see `CLAUDE.md` and `.claude/skills/venture-forge/SKILL.md`).
 
-## Investment profiles
+### Cost
 
-`venture-scale` · `yc-style` · `profitable-saas` · `hackathon` · `deeptech` · `custom` (template in `theses/custom-template.md`). Combine them (`--profile yc-style,profitable-saas`): the opportunity is judged against each, and conflicts are shown rather than averaged. Profiles are inspired by public writing (see `knowledge/`), not by any investor's private criteria.
+A run costs mostly what the agents read on the web. The third run (47 ideas, everything on the session's top model, every idea fully graded) used about 820 000 tokens for the screen and 665 000 for the attack. In response:
 
-## How to use it
+- generation and screening run on Sonnet; attack and tests keep the session's model;
+- the screen has two passes, so tension, market and the card are researched only for ideas that survive the cheap checks and a comparison on potential;
+- the default run is **quick** (4 angles, 20-28 ideas, at most 5 attacked, one test per finalist at first); add `complet` or `full` to the brief for the wide version (6-8 angles, 30-45 ideas, at most 10 attacked).
 
-**In a hackathon**
-```
-/venture-forge hackathon   (paste the brief, rules and judging criteria, time available)
-```
-It extracts constraints and judging weights, researches quickly, proposes ≥ 3 concepts, red-teams them, recommends one, and asks your approval. After you approve the direction, the spec and the build, it builds the demo, runs QA, and prepares the pitch.
+The saving has not been measured yet, and the sizes are instructions in the skill, not limits enforced by code.
 
-**To explore or evaluate an opportunity**
-```
-/venture-forge explore les cliniques vétérinaires indépendantes en France
-/venture-forge evaluate <your idea>
-```
-Expect an outcome with confidence, the strongest argument against, and a validation plan. Then run the experiments yourself (interviews, landing page, pilots) and bring the results back with `/venture-forge validate` — only real results move hypotheses to "validated".
-
-**To build with it**
-`/venture-forge design` → approve spec and build (permission prompts) → `/venture-forge build`. During development, keep working normally in the same session; feature requests are checked against strategy and evidence, ordinary changes are not slowed down. `/venture-forge review code|security|demo` before showing it.
-
-**To resume**
-Open Claude Code in the repo: the SessionStart hook prints the active project's state. `/venture-forge resume` reads checkpoints, decisions and reports and proposes the next step.
-
-## Human control
-
-Autonomous: research, analysis, hypotheses, delegation, project files, plans, changes to approved code, tests.
-Needs your explicit approval (permission prompt): recording approvals, starting a build, pushing, deploying, publishing, sending messages, recursive deletes, MCP actions that send/share/delete. Claude cannot write `approvals.json` or a project's `implementation/` before you approve the build. Secrets are blocked from files other than `.env`.
-
-## Repository layout
+## CLI
 
 ```
-CLAUDE.md                      Venture Manager charter and harness rules
-.claude/settings.json          hooks + safe command permissions
-.claude/agents/                10 subagents
-.claude/skills/venture-forge/  /venture-forge skill + 13 workflows
-methodology/                   evidence, scoring, moat, adversarial tests, AI-era, validation, gates, product/eng, learning
-theses/                        investment profiles
-knowledge/                     curated, sourced principles (+ INDEX.md)
-templates/project/             project workspace skeleton
-scripts/vf.mjs                 state, lint, gates, recommendations, approvals
-scripts/kb.mjs                 knowledge base check (incl. live URL check) and index
-scripts/bench.mjs              benchmark init / blind / report
-scripts/hooks/                 guard (PreToolUse) and session-start
-benchmarks/                    protocol, rubric, baseline prompt, 4 tasks
-tests/                         node:test suite
-docs/architecture.md           architecture and design decisions
-docs/spec.md                   the original specification
-projects/                      your project workspaces (git-ignored)
+node scripts/vf.mjs help
+node scripts/vf.mjs status          # funnel counts, what is waiting at each stage
+node scripts/vf.mjs lint            # check criteria, ideas, tests
+node scripts/vf.mjs report          # regenerate RESULTS.md
 ```
 
-## Extending
+## Limits
 
-- **New agent**: add `.claude/agents/<name>.md` (frontmatter `name`, `description`, `tools`), reference it from the relevant workflow.
-- **New workflow / command**: add `workflows/<cmd>.md` and a row in the skill's routing table.
-- **New profile**: add `theses/<profile>.md` and the name to `PROFILES` in `scripts/lib/core.mjs`.
-- **New gate check**: `scripts/lib/gates.mjs`; new register rule: `scripts/lib/schema.mjs` — add a test.
-- **New principle**: `knowledge/principles/<id>.md` with all five sections, then `node scripts/kb.mjs check --online && node scripts/kb.mjs index`.
+- **Not benchmarked.** There is no measurement yet showing this funnel finds better ideas than a single well-written prompt. Treat its output as a structured, sourced first pass.
+- **Run end to end once** (a brief on AI against disinformation, before tension and market grading existed). That run showed generators working from search snippets of press and research rather than from users, and red teams running out of web searches after 3-5 queries; the prompts were changed in response, and the changed prompts have not been exercised yet.
+- The model split, the two-pass screen and the quick size were added after the third run and have not been exercised on a live run yet. A lighter model reads sources less carefully, so expect more doubtful screen kills; the manager still opens the sources behind the kills that matter.
+- Tension and market levels measure what is written publicly. They are not demand.
+- The card, the "project or feature?" check and the potential grade were added after the second run (AI and cybersecurity), which ended on one narrow feature. They were first exercised on the third run (same brief, 47 ideas). Whether a card is understandable and whether a potential grade is fair are judgments no check enforces.
+- The pitch page (`runs/<slug>/pitch.html`) is written by the manager from the run's files, following rules in the skill. Unlike `RESULTS.md` it is not generated by code and no check enforces those rules: treat it as advocacy and `RESULTS.md` as the record.
+- Screening is fast by design, so a kill can be wrong. Every kill keeps its reason and source so you can overturn it (`vf revive`).
+- Sources are checked by agents; a URL in the table means a page was found, and `(search snippet only)` marks the ones that were not opened.
+- The guard hook is a guardrail, not a security boundary.
 
-## Benchmarking
+## History
 
-`benchmarks/` compares Claude Code + strong prompt (A) with Claude Code + VentureForge (B) on four tasks (hackathon, trap idea, niche exploration, mid-development drift), with a rubric, blinding and an aggregate report. See `benchmarks/README.md`.
-
-## Current limitations (honest status)
-
-- **Not yet benchmarked.** The framework exists and is tested on synthetic data; no A/B runs have been done, so VentureForge's superiority over Claude Code alone is a hypothesis, not a result.
-- **No live end-to-end run recorded yet.** The mechanics (state, gates, honesty rules, approvals, hooks) are covered by an automated lifecycle test; a full agent-driven evaluation on a real idea has not been run and committed as an example.
-- Hooks are guardrails, not a security boundary; permission modes that auto-approve everything bypass the approval prompts.
-- Judgment quality (research depth, red-team sharpness) cannot be enforced mechanically.
-- Knowledge-base URLs were checked as reachable on 2026-12-17; the summaries are paraphrases and should be re-read at the source before being quoted externally.
-- Cost tracking is manual (`vf cost`); Claude Code does not expose per-project spend to the harness.
-- Tested on Windows (Git Bash) with Node 20; the scripts are cross-platform Node but have not been run on macOS/Linux yet.
+v0.1 was a single-project "entrepreneurial operating environment" (stages, gates, investment committee, build workflow). It went deep on one idea and stopped at a recommendation. v0.2 replaces it with the funnel. `docs/spec.md` is the original v0.1 specification, kept for reference; it does not describe the current system. Old `projects/` workspaces are left in place locally and are no longer read.
