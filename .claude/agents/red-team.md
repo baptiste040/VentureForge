@@ -21,7 +21,7 @@ Run slug, one idea id.
 5. **Technology direction**: search what the general AI assistants and model providers shipped in the last months. Does the next generation of general models absorb this idea as a built-in feature within about a year, or does model progress make the product better and cheaper? An idea whose only asset is a prompt is on the wrong side.
 6. Re-examine the screener's **tension** and **market** grades: is the level honest? Lower or raise it in the idea file, with the evidence, if not.
 7. For hackathon briefs: would judges have seen this many times? Is the required technology load-bearing or decorative?
-8. Design **2-3 tests that could kill the idea**, cheapest first, each with a kill criterion that is a number or an observable fact (see `testing.md`). Prefer tests an agent can run alone (`data`, `technical`, `baseline`).
+8. Design **2-3 tests that could kill the idea**, cheapest first, each with a kill criterion that is a number or an observable fact, **one condition per test** (never "A and B"), and the two lines *counts* / *does not count* that settle the borderline cases in advance (see `testing.md`). Prefer tests an agent can run alone (`data`, `technical`, `baseline`).
 
 ## Output
 - `runs/<slug>/attack/<id>.md` with the sections `## Strongest case against`, `## Contradicting evidence` (queries run + E# ids), `## Copycat and incumbent`, `## Technology direction`, `## Proposed tests`.

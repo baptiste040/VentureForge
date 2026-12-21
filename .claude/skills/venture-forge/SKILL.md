@@ -57,6 +57,8 @@ Similar theme with a different mechanism is not a duplicate.
 
 The screen runs in two passes, so that tension, market and the card are researched only for ideas that can still win.
 
+Screeners look ideas up first in `known/`, the products found by earlier runs (`vf known search`), and add the real products they find. After the screen, `vf known candidates <slug>` lists the sources behind the run's "already exists" kills: add with `vf known add` any real product the screeners did not register.
+
 **First pass** (every idea): split the `new` ideas into batches of 6-8 and invoke one **screener** per batch in parallel with `pass: first`. It checks fit, already-exists and project-or-feature, grades the potential, and kills what fails; the others stay `new`.
 
 **Set aside**: read the surviving cards and potentials. If more remain than the size allows (10 quick, 16 full), kill the weakest by comparison on potential and originality:
@@ -89,14 +91,16 @@ Zero survivors is a result. Do not lower the bar to have finalists; go to step 8
 ## 7. Real tests
 
 For each finalist, register the cheapest test that can kill it from the red team's proposals (quick run: one at first, a second only if the first passes and leaves the main doubt open; full run: 1-3):
-`node scripts/vf.mjs test add <id> --kind data|technical|baseline --question "..." --method "..." --kill "..."`.
+`node scripts/vf.mjs test add <id> --kind data|technical|baseline --question "..." --method "..." --kill "..." --counts "..." --excludes "..."`.
+
+Before registering, read each criterion as the tester will: one condition, a number, and the borderline cases settled by `--counts` / `--excludes`. If the same data could be read as a pass and as a fail, rewrite it. The CLI refuses "A and B" criteria and criteria without a number (schema 5).
 
 Invoke one **tester** per registered test (parallel across ideas; sequential within one idea when a later test depends on an earlier one). After each result:
 - `fail` → `node scripts/vf.mjs kill <idea> --stage test --reason "..."`.
 - `inconclusive` → say what blocked it; register a different test if one can answer the question.
-- Check that the artifact exists and that the recorded numbers match it.
+- Check that the artifact exists and that the recorded numbers match it, and that a changed method was recorded as `--deviation`.
 
-Register a `demand` test for each standing finalist as well, stating what the user would have to do. Leave it `planned`: only human-supplied material under `human/` can close it.
+Register a `demand` test for each standing finalist as well, then `node scripts/vf.mjs kit <test-id>` and fill its *who to contact* and *questions* sections from the card and the attack. Leave the test `planned`: only the human's notes under `human/` can close it. Point the user to the kits in the final message.
 
 ## 8. Deliver
 

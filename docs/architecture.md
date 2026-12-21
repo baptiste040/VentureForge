@@ -52,6 +52,10 @@ new ──advance──▶ screened ──advance──▶ attacked ──advanc
 - **Two-pass screen.** The first pass leaves surviving ideas `new`; the manager may then kill the weakest with `--stage selection`. Lint accepts that for a `new` idea without tension or market research, on the condition that its potential is graded (`setAside` in `lint.mjs`). Which model each agent uses is set in the agent files (`model:`), not in code.
 - **Schema 4: an idea is a project.** Each idea carries a `card` (customer, problem, product, payer, first customers, why now, vision, what is hard), a `screen.venture` check and a `potential` grade (0-3). `ventureRules` in `lint.mjs` blocks an advance without them; a screen kill on `exists` needs `screen.exists.adoption`. Difficulty is recorded (`card.hard`) and is not a kill reason.
 
+- **Schema 5: tests that cannot be read two ways.** `test add` refuses a kill criterion without a number or with two conditions joined by "and"/"et" (unless `--one-condition`), and requires `counts` / `excludes`. A result that departs from the method carries `deviation`; `lintTest` refuses `pass` or `fail` with a deviation unless `deviation_ok` says why it still answers. Earlier runs remain valid.
+- **Demand kit.** `vf kit <test-id>` writes `tests/<id>/kit.md` (not under `human/`, so it can never close the test it prepares).
+- **`known/`: products shared across runs.** One JSON file per product (several screeners write at once), with url, what it does, sign of adoption and the date of the check; `vf known search` ranks by matching words and flags entries older than 90 days. Git-ignored like `runs/`. Names are added by agents or the manager, not guessed from evidence sources (a source is often a newspaper).
+
 ## What is enforced vs. what is judgment
 
 Enforced (tested in `tests/`): the transition rules listed in the README, CLI ownership of `state.json` / `test.json`, secret patterns, permission prompts on external actions, report generation.

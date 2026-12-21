@@ -134,7 +134,7 @@ test('attack, tests and ranking: pre-registered kill criteria, artifacts, demand
     assert.match(s.vf('kill', 'I1', '--stage', 'attack', '--reason', 'An incumbent ships exactly this').out, /must cite the evidence that kills it/);
     assert.match(s.vf('advance', 'I1').out, /I1 -> attacked/);
 
-    const add = s.vf('test', 'add', 'I1', '--kind', 'data', '--question', 'Is permit status exposed as open data?', '--method', 'Query 5 municipal portals', '--kill', 'Fewer than 2 of 5 portals expose a status field');
+    const add = s.vf('test', 'add', 'I1', '--kind', 'data', '--question', 'Is permit status exposed as open data?', '--method', 'Query 5 municipal portals', '--kill', 'Fewer than 2 of 5 portals expose a status field', '--counts', 'a portal page showing a status field', '--excludes', 'PDF archives without a status');
     assert.match(add.out, /Registered I1-T1/);
     assert.equal(s.json('runs/civic/tests/I1-T1/test.json').kill_criteria, 'Fewer than 2 of 5 portals expose a status field');
     // a result needs an existing artifact inside the run
@@ -145,7 +145,7 @@ test('attack, tests and ranking: pre-registered kill criteria, artifacts, demand
     assert.match(s.vf('test', 'result', 'I1-T1', '--outcome', 'fail', '--result', 'x', '--artifact', 'tests/I1-T1/out.csv').out, /already has a result/);
 
     // demand can only be closed with human-supplied material
-    s.vf('test', 'add', 'I1', '--kind', 'demand', '--question', 'Would a town hall pay?', '--method', '5 calls', '--kill', '0 of 5 agree to a pilot');
+    s.vf('test', 'add', 'I1', '--kind', 'demand', '--question', 'Would a town hall pay?', '--method', '5 calls', '--kill', '0 of 5 agree to a pilot', '--counts', 'a portal page showing a status field', '--excludes', 'PDF archives without a status');
     assert.match(s.vf('test', 'result', 'I1-T2', '--outcome', 'pass', '--result', 'they would', '--artifact', 'tests/I1-T1/out.csv').out, /supplied by the human/);
     s.file('runs/civic/human/calls.md', 'raw notes');
     assert.equal(s.vf('test', 'result', 'I1-T2', '--outcome', 'pass', '--result', '2 of 5 agreed', '--artifact', 'human/calls.md').code, 0);
@@ -166,7 +166,7 @@ test('report lists every idea with where and why it died, and what was not teste
   try {
     passScreen(s, 'I1'); s.vf('advance', 'I1');
     passAttack(s, 'I1'); s.vf('advance', 'I1'); s.vf('advance', 'I1');
-    s.vf('test', 'add', 'I1', '--kind', 'technical', '--question', 'Can it parse | a status page?', '--method', 'm', '--kill', 'under 80% parsed');
+    s.vf('test', 'add', 'I1', '--kind', 'technical', '--question', 'Can it parse | a status page?', '--method', 'm', '--kill', 'under 80% parsed', '--counts', 'a portal page showing a status field', '--excludes', 'PDF archives without a status');
     s.file('runs/civic/tests/I1-T1/log.txt', 'ok');
     s.vf('test', 'result', 'I1-T1', '--outcome', 'pass', '--result', '9 of 10 parsed', '--artifact', 'tests/I1-T1/log.txt');
     s.edit('runs/civic/ideas/I2.json', (i) => { i.evidence.push(SRC('E1', { read: 'snippet' })); i.screen.exists = { verdict: 'fail', note: 'exists', queries: [], evidence: ['E1'], adoption: 'Used by 300 town halls according to its customer page' }; });
@@ -195,5 +195,68 @@ test('report lists every idea with where and why it died, and what was not teste
     // a broken register blocks the report
     s.edit('runs/civic/ideas/I3.json', (i) => { i.status = 'finalist'; });
     assert.equal(s.vf('report').code, 1);
+  } finally { s.cleanup(); }
+});
+
+test('kill criteria cannot be read two ways; a test that left its method says so', () => {
+  const s = seeded();
+  try {
+    passScreen(s, 'I1'); s.vf('advance', 'I1'); passAttack(s, 'I1'); s.vf('advance', 'I1');
+    const base = ['test', 'add', 'I1', '--kind', 'data', '--question', 'Is permit status exposed?', '--method', 'Query 5 portals'];
+    const C = ['--counts', 'a portal page showing a status field', '--excludes', 'PDF archives without a status'];
+    assert.match(s.vf(...base, '--kill', 'Results are disappointing', ...C).out, /needs a number/);
+    assert.match(s.vf(...base, '--kill', 'Fewer than 2 of 5 portals expose it', '--counts', 'x').out, /--counts "\.\.\." is required/);
+    // two conditions joined by "and": the test would pass as soon as one fails
+    assert.match(s.vf(...base, '--kill', 'Fewer than 2 of 5 portals expose it and no API exists for 3 of them', ...C).out, /one test per condition/);
+    assert.match(s.vf(...base, '--kill', 'Fewer than 2 of 5 portals expose status and date together', ...C, '--one-condition').out, /Registered I1-T1/);
+    assert.equal(s.json('runs/civic/tests/I1-T1/test.json').excludes, 'PDF archives without a status');
+    // a deviation from the method: inconclusive, or a pass with the reason it still answers
+    s.file('runs/civic/tests/I1-T1/out.csv', 'portal,status\n');
+    const r = ['test', 'result', 'I1-T1', '--result', '3 of 5', '--artifact', 'tests/I1-T1/out.csv', '--deviation', 'Only 4 portals reachable; the fifth replaced by a neighbour town'];
+    assert.match(s.vf(...r, '--outcome', 'pass').out, /Record "inconclusive", or give --deviation-ok/);
+    assert.equal(s.vf(...r, '--outcome', 'pass', '--deviation-ok', 'The neighbour town uses the same portal software').code, 0);
+    assert.equal(s.json('runs/civic/tests/I1-T1/test.json').deviation_ok, 'The neighbour town uses the same portal software');
+    s.vf('advance', 'I1');
+    s.vf('rank', 'I1');
+    s.vf('report');
+    assert.match(s.read('runs/civic/RESULTS.md'), /écart à la méthode : Only 4 portals/);
+  } finally { s.cleanup(); }
+});
+
+test('demand kit: written for demand tests only, never in human/', () => {
+  const s = seeded();
+  try {
+    passScreen(s, 'I1'); s.vf('advance', 'I1'); passAttack(s, 'I1'); s.vf('advance', 'I1');
+    const C = ['--counts', 'a town hall agreeing to a dated pilot', '--excludes', 'praise, "interesting", a request for documentation'];
+    s.vf('test', 'add', 'I1', '--kind', 'data', '--question', 'q?', '--method', 'm', '--kill', 'Fewer than 2 of 5', ...C);
+    s.vf('test', 'add', 'I1', '--kind', 'demand', '--question', 'Would a town hall pay?', '--method', '5 calls', '--kill', '0 of 5 agree to a pilot', ...C);
+    assert.match(s.vf('kit', 'I1-T1').out, /A kit is for demand tests/);
+    assert.match(s.vf('kit', 'I1-T2').out, /Wrote runs\/civic\/tests\/I1-T2\/kit\.md/);
+    const kit = s.read('runs/civic/tests/I1-T2/kit.md');
+    assert.match(kit, /0 of 5 agree to a pilot/);
+    assert.match(kit, /Ne compte pas : praise/);
+    assert.match(kit, /human\/I1-T2\.md/);
+    assert.match(s.vf('kit', 'I1-T2').out, /already exists/);
+    // the kit itself cannot close the test: it is not under human/
+    assert.match(s.vf('test', 'result', 'I1-T2', '--outcome', 'pass', '--result', 'kit ready', '--artifact', 'tests/I1-T2/kit.md').out, /supplied by the human/);
+  } finally { s.cleanup(); }
+});
+
+test('known products: shared registry with proof of adoption, searched by words, stale after 90 days', () => {
+  const s = seeded();
+  try {
+    const add = (...a) => s.vf('known', 'add', ...a);
+    assert.match(add('--name', 'Permitly', '--url', 'permitly.example.com', '--does', 'x', '--adoption', 'Used by 300 town halls').out, /--url must be/);
+    assert.match(add('--name', 'Permitly', '--url', 'https://permitly.example.com', '--does', 'x', '--adoption', 'popular').out, /--adoption must say/);
+    assert.match(add('--name', 'Permitly', '--url', 'https://permitly.example.com', '--does', 'Tracks building permit status for residents', '--adoption', 'Used by 300 town halls per its customer page', '--idea', 'I2').out, /Added known\/permitly\.json/);
+    const k = s.json('known/permitly.json');
+    assert.equal(k.run, 'civic');
+    assert.match(s.vf('known', 'search', 'permits', 'résidents').out, /Permitly/);
+    assert.match(s.vf('known', 'search', 'insurance').out, /No known product matches/);
+    s.edit('known/permitly.json', (x) => { x.checked = '2020-01-01'; });
+    assert.match(s.vf('known', 'search', 'permit').out, /STALE/);
+    // re-adding refreshes the check and keeps the previous date
+    add('--name', 'Permitly', '--url', 'https://permitly.example.com', '--does', 'Tracks building permit status', '--adoption', 'Used by 320 town halls per its customer page');
+    assert.equal(s.json('known/permitly.json').previously_checked, '2020-01-01');
   } finally { s.cleanup(); }
 });

@@ -9,6 +9,7 @@ export const ROOT = process.env.VF_ROOT
   ? path.resolve(process.env.VF_ROOT)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const RUNS_DIR = path.join(ROOT, 'runs');
+export const KNOWN_DIR = path.join(ROOT, 'known');
 export const ACTIVE_FILE = path.join(RUNS_DIR, '.active');
 
 // Idea lifecycle. "killed" can happen from any live status; killed.stage says where.
@@ -178,3 +179,14 @@ export function loadTests(slug) {
     .map((d) => readJSON(path.join(dir, d.name, 'test.json')))
     .sort((a, b) => num(a.idea) - num(b.idea) || a.id.localeCompare(b.id, 'en', { numeric: true }));
 }
+
+// Registry of existing products, shared by all runs: one file per product (several screeners
+// add entries at the same time). Public facts only: name, url, what it does, sign of adoption.
+export const KNOWN_STALE_DAYS = 90;
+export const plainWords = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const knownSlug = (name) => plainWords(name).slice(0, 60);
+export function loadKnown() {
+  if (!fs.existsSync(KNOWN_DIR)) return [];
+  return fs.readdirSync(KNOWN_DIR).filter((f) => f.endsWith('.json')).map((f) => readJSON(path.join(KNOWN_DIR, f))).filter(Boolean);
+}
+export const knownAge = (k) => Math.floor((Date.now() - Date.parse(k.checked)) / 86400000);

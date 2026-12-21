@@ -234,9 +234,15 @@ export function lintIdea(slug, idea, ctx) {
   return errs;
 }
 
-export function lintTest(slug, t, ideaIds) {
+// From schema 5 a kill criterion says what counts and what does not, and a result that departs from
+// the method says so (deviation); a pass or fail despite a deviation must say why it still answers.
+export function lintTest(slug, t, ideaIds, schema = 2) {
   const errs = [];
   const at = `test ${t.id ?? '(no id)'}`;
+  if (schema >= 5) for (const k of ['counts', 'excludes']) if (!nonEmpty(t[k])) errs.push(`${at}: missing ${k} (what ${k === 'counts' ? 'counts' : 'does not count'} towards the kill criterion)`);
+  if (t.status === 'done' && nonEmpty(t.deviation) && t.outcome !== 'inconclusive' && (!nonEmpty(t.deviation_ok) || t.deviation_ok.trim().length < 20)) {
+    errs.push(`${at}: the method was not followed (deviation). Record "inconclusive", or give --deviation-ok: why the deviation does not change the answer`);
+  }
   if (!ideaIds.has(t.idea)) errs.push(`${at}: unknown idea ${t.idea}`);
   if (!TEST_KINDS.includes(t.kind)) errs.push(`${at}: kind must be one of ${TEST_KINDS.join(', ')}`);
   for (const k of ['question', 'method', 'kill_criteria', 'registered_at']) if (!nonEmpty(t[k])) errs.push(`${at}: missing ${k}`);
@@ -269,7 +275,7 @@ export function lintAll(slug) {
   return {
     criteria: lintCriteria(criteria, state),
     ideas: ideaErrs,
-    tests: tests.flatMap((t) => lintTest(slug, t, ctx.ideaIds)),
+    tests: tests.flatMap((t) => lintTest(slug, t, ctx.ideaIds, state.schema)),
   };
 }
 

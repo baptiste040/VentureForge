@@ -22,6 +22,7 @@ Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/SKILL.md`
 | Agents | `.claude/agents/*.md` | idea-generator, screener, red-team, tester |
 | Method | `methodology/funnel.md`, `methodology/testing.md` | file formats, evidence rules, what a screen / attack / test must contain |
 | Run workspace | `runs/<slug>/` | everything about one funnel run |
+| Known products | `known/` (CLI: `vf known`) | existing products found by earlier runs, with proof of adoption and the date checked |
 | CLI | `node scripts/vf.mjs` | state transitions, checks, report |
 | Hooks | `scripts/hooks/` | session-start state injection; guard for CLI-owned files, secrets and external actions |
 

@@ -8,6 +8,7 @@ import {
   now, nonEmpty, readJSON, writeJSON, runDir, listRuns, getActive, setActive, resolveSlug, p,
   loadState, saveState, loadCriteria, criteriaHash,
   loadIdeas, loadIdea, saveIdea, nextIdeaId, blankIdea, loadTests,
+  KNOWN_DIR, KNOWN_STALE_DAYS, knownSlug, plainWords, loadKnown, knownAge,
 } from './lib/core.mjs';
 import { lintAll, lintCriteria, lintIdea, lintTest, context } from './lib/lint.mjs';
 import { buildReport, funnel } from './lib/report.mjs';
@@ -29,8 +30,16 @@ Ideas
   rank <id,id,...>                           order the finalists, best first
 
 Tests (kill criteria are written before the test runs and cannot be edited afterwards)
-  test add <idea> --kind ${TEST_KINDS.join('|')} --question "..." --method "..." --kill "..."
+  test add <idea> --kind ${TEST_KINDS.join('|')} --question "..." --method "..." --kill "<one condition, with a number>"
+           --counts "what counts towards it" --excludes "what does not count" [--one-condition]
   test result <test-id> --outcome ${TEST_OUTCOMES.join('|')} --result "..." --artifact <path in the run>
+           [--deviation "how the method was not followed" [--deviation-ok "why it still answers"]]
+  kit <test-id>                              write the conversation kit of a demand test (tests/<id>/kit.md)
+
+Known products (shared by all runs, in known/)
+  known search <words...>                    existing products matching the words (best first), with the age of the check
+  known add --name "..." --url <url> --does "..." --adoption "..." [--customers "..."] [--idea I3]
+  known candidates <run-slug>                list the sources behind a run's "already exists" kills, to add by hand
 
 Output
   lint                                       check criteria, ideas and tests
@@ -75,7 +84,7 @@ const cmds = {
     for (const d of ['ideas', 'inbox', 'attack', 'tests', 'human']) fs.mkdirSync(path.join(dir, d), { recursive: true });
     const t = now();
     writeJSON(path.join(dir, 'state.json'), {
-      schema: 4, slug, title: typeof opt.title === 'string' ? opt.title : slug, lang,
+      schema: 5, slug, title: typeof opt.title === 'string' ? opt.title : slug, lang,
       created_at: t, updated_at: t, criteria_locked: null, log: [{ at: t, event: 'run created' }],
     });
     writeJSON(path.join(dir, 'criteria.json'), []);
@@ -249,10 +258,20 @@ const cmds = {
       const idea = loadIdea(slug, pos[1]);
       if (!['attacked', 'finalist'].includes(idea.status)) throw new VFError(`${idea.id} is "${idea.status}". Real tests are for ideas that survived the attack.`);
       if (!TEST_KINDS.includes(opt.kind)) throw new VFError(`--kind must be one of ${TEST_KINDS.join(', ')}`);
+      const kill = str(opt.kill, 'kill');
+      const strict = (state.schema ?? 2) >= 5;
+      if (strict) {
+        if (!/\d/.test(kill)) throw new VFError('--kill needs a number or a count decided in advance ("fewer than 4 of 20 ..."). "Results are disappointing" is not a criterion.');
+        if (/\s(et|and)\s/i.test(kill) && !opt['one-condition']) {
+          throw new VFError('--kill joins conditions with "et"/"and": the test then passes as soon as ONE of them fails, and the question stays open. Register one test per condition. If the "and" is inside a single condition, add --one-condition.');
+        }
+        for (const k of ['counts', 'excludes']) if (!nonEmpty(opt[k]) || opt[k].trim().length < 10) throw new VFError(`--${k} "..." is required: say what ${k === 'counts' ? 'counts' : 'does not count'} towards the kill criterion, so the result cannot be read two ways.`);
+      }
       const n = loadTests(slug).filter((t) => t.idea === idea.id).length + 1;
       const t = {
         id: `${idea.id}-T${n}`, idea: idea.id, kind: opt.kind,
-        question: str(opt.question, 'question'), method: str(opt.method, 'method'), kill_criteria: str(opt.kill, 'kill'),
+        question: str(opt.question, 'question'), method: str(opt.method, 'method'), kill_criteria: kill,
+        ...(strict ? { counts: opt.counts.trim(), excludes: opt.excludes.trim() } : {}),
         registered_at: now(), status: 'planned', outcome: null, result: null, artifact: null,
       };
       writeJSON(p(slug, 'tests', t.id, 'test.json'), t);
@@ -268,13 +287,80 @@ const cmds = {
       const artifact = path.relative(runDir(slug), path.resolve(runDir(slug), str(opt.artifact, 'artifact'))).split(path.sep).join('/');
       if (artifact.startsWith('..')) throw new VFError('--artifact must be a path inside the run directory.');
       const done = { ...t, status: 'done', outcome: opt.outcome, result: str(opt.result, 'result'), artifact, done_at: now() };
-      const errs = lintTest(slug, done, new Set(loadIdeas(slug).map((i) => i.id)));
+      if (nonEmpty(opt.deviation)) done.deviation = opt.deviation.trim();
+      if (nonEmpty(opt['deviation-ok'])) done.deviation_ok = opt['deviation-ok'].trim();
+      const errs = lintTest(slug, done, new Set(loadIdeas(slug).map((i) => i.id)), state.schema);
       if (errs.length) throw new VFError(`Result NOT recorded:\n${errs.map((e) => `   - ${e}`).join('\n')}`);
       writeJSON(file, done);
       saveState(slug, state, `test ${t.id}: ${opt.outcome}`);
       return console.log(`${t.id}: ${opt.outcome} recorded.${opt.outcome === 'fail' ? ` The kill criterion was met: kill ${t.idea} (--stage test) unless you can say why not.` : ''}`);
     }
     throw new VFError('Usage: test add <idea> ... | test result <test-id> ...');
+  },
+
+  kit({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const file = p(slug, 'tests', String(pos[0]), 'test.json');
+    if (!pos[0] || !fs.existsSync(file)) throw new VFError(`Unknown test ${pos[0]}.`);
+    const t = readJSON(file);
+    if (t.kind !== 'demand') throw new VFError(`${t.id} is a "${t.kind}" test. A kit is for demand tests, which only the human can run.`);
+    const out = p(slug, 'tests', t.id, 'kit.md');
+    if (fs.existsSync(out)) throw new VFError(`tests/${t.id}/kit.md already exists. Edit it instead.`);
+    const idea = loadIdea(slug, t.idea);
+    const fr = loadState(slug).lang !== 'en';
+    fs.writeFileSync(out, fr ? kitFr(t, idea, slug) : kitEn(t, idea, slug));
+    console.log(`Wrote runs/${slug}/tests/${t.id}/kit.md. Fill its "who to contact" and "questions" sections from the card and the attack, then hand it to the human. Their notes go to runs/${slug}/human/${t.id}.md.`);
+  },
+
+  known({ pos, opt }) {
+    const sub = pos[0];
+    if (sub === 'search') {
+      const words = pos.slice(1).flatMap((w) => plainWords(w).split('-')).filter((w) => w.length > 2);
+      if (!words.length) throw new VFError('Usage: known search <words...>');
+      // Ranked by how many of the words appear (prefix match, so "assure" finds "assurance").
+      const stem = (w) => (w.length > 5 ? w.slice(0, Math.max(5, w.length - 3)) : w);
+      const hits = loadKnown()
+        .map((k) => { const hay = plainWords([k.name, k.does, k.customers, k.url].join(' ')); return { k, n: words.filter((w) => hay.includes(stem(w))).length }; })
+        .filter((h) => h.n > 0).sort((x, y) => y.n - x.n).slice(0, 10).map((h) => h.k);
+      if (!hits.length) return console.log('No known product matches. Search the web, then add what you find: vf known add ...');
+      for (const k of hits) {
+        const age = knownAge(k);
+        console.log(`${k.name} — ${k.url}\n   does: ${k.does}\n   adoption: ${k.adoption}${k.customers ? `\n   customers: ${k.customers}` : ''}\n   checked ${k.checked} (${age} days ago${age > KNOWN_STALE_DAYS ? ', STALE: check again before relying on it' : ''})${k.run ? `, run ${k.run}${k.idea ? ` ${k.idea}` : ''}` : ''}`);
+      }
+      return;
+    }
+    if (sub === 'add') {
+      const name = str(opt.name, 'name');
+      const url = str(opt.url, 'url');
+      if (!/^https?:\/\//.test(url)) throw new VFError('--url must be the product page (http or https).');
+      const adoption = str(opt.adoption, 'adoption');
+      if (adoption.length < 20) throw new VFError('--adoption must say what shows it is used: named customers, funding, downloads, stars (>= 20 chars).');
+      const slugName = knownSlug(name);
+      if (!slugName) throw new VFError('--name is empty once normalised.');
+      const f = path.join(KNOWN_DIR, `${slugName}.json`);
+      const prev = readJSON(f, null);
+      const entry = {
+        name, url, does: str(opt.does, 'does'), adoption,
+        customers: nonEmpty(opt.customers) ? opt.customers.trim() : (prev?.customers ?? ''),
+        checked: now().slice(0, 10), run: getActive() ?? prev?.run ?? null, idea: nonEmpty(opt.idea) ? opt.idea : (prev?.idea ?? null),
+        ...(prev ? { previously_checked: prev.checked } : {}),
+      };
+      writeJSON(f, entry);
+      return console.log(`${prev ? 'Updated' : 'Added'} known/${slugName}.json`);
+    }
+    if (sub === 'candidates') {
+      // Lists what a run's "already exists" kills rest on. The product's name is not in the files
+      // (an evidence source is often a newspaper), so the manager reads this and runs "known add".
+      const slug = resolveSlug(pos[1] || opt.run);
+      for (const i of loadIdeas(slug)) {
+        const ex = i.screen?.exists;
+        if (!(i.status === 'killed' && ex?.verdict === 'fail' && nonEmpty(ex.adoption))) continue;
+        console.log(`${i.id} ${i.title}\n   adoption: ${ex.adoption}`);
+        for (const id of ex.evidence ?? []) { const e = (i.evidence ?? []).find((x) => x.id === id); if (e?.url) console.log(`   ${id} ${e.url}\n      ${String(e.claim).slice(0, 220)}`); }
+      }
+      return;
+    }
+    throw new VFError('Usage: known search <words...> | known add ... | known candidates <run-slug>');
   },
 
   lint({ pos, opt }) {
@@ -306,4 +392,82 @@ try {
 } catch (e) {
   if (e instanceof VFError) { console.error(`vf: ${e.message}`); process.exitCode = process.exitCode || 1; }
   else throw e;
+}
+
+function kitFr(t, idea, slug) {
+  return `# Kit de test de demande — ${t.id} (${idea.title})
+
+À mener par toi : l'agent ne contacte personne. Tes notes brutes vont dans \`runs/${slug}/human/${t.id}.md\` ; c'est le seul document qui peut fermer ce test.
+
+## Ce qu'on cherche à savoir
+${t.question}
+
+**Critère d'échec (écrit avant, non modifiable) :** ${t.kill_criteria}
+${t.counts ? `\n- Compte : ${t.counts}\n- Ne compte pas : ${t.excludes}\n` : ''}
+**Méthode prévue :** ${t.method}
+
+## Qui contacter
+<!-- À remplir par le manager à partir de la fiche (client, qui paie, premiers clients) : des profils, pas des noms inventés. -->
+- Profil 1 :
+- Profil 2 :
+- Où les trouver (sans démarchage de masse) :
+
+## Questions
+<!-- 5 questions sur ce qu'ils ont déjà fait et payé, pas sur ce qu'ils feraient. Jamais « aimeriez-vous ». -->
+1. La dernière fois que [le problème] est arrivé, que s'est-il passé ?
+2. Qu'avez-vous fait pour le régler ? Qu'est-ce que ça vous a coûté (temps, argent) ?
+3. Payez-vous déjà quelque chose pour ça ? Combien, sur quel budget ?
+4. Qui décide d'un achat de ce type ?
+5. (Engagement) Accepteriez-vous [un essai / un rendez-vous avec le décideur / une lettre d'intention] ?
+
+## Règles
+- Un compliment n'est pas un achat. « C'est génial » ne compte pas.
+- Ne présente pas l'idée avant la question 4 : écoute d'abord ce qu'ils font déjà.
+- Note les mots exacts, pas ton interprétation.
+
+## Grille (à recopier dans human/${t.id}.md)
+
+| # | Date | Rôle | A déjà eu le problème (fait daté) | Dépense actuelle | Engagement demandé | Réponse |
+|---|---|---|---|---|---|---|
+| 1 | | | | | | |
+`;
+}
+
+function kitEn(t, idea, slug) {
+  return `# Demand test kit — ${t.id} (${idea.title})
+
+You run this: the agent contacts nobody. Your raw notes go to \`runs/${slug}/human/${t.id}.md\`; only that file can close this test.
+
+## What we want to know
+${t.question}
+
+**Kill criterion (written before, cannot change):** ${t.kill_criteria}
+${t.counts ? `\n- Counts: ${t.counts}\n- Does not count: ${t.excludes}\n` : ''}
+**Planned method:** ${t.method}
+
+## Who to contact
+<!-- Filled by the manager from the card (customer, payer, first customers): profiles, no invented names. -->
+- Profile 1:
+- Profile 2:
+- Where to find them (no mass outreach):
+
+## Questions
+<!-- 5 questions about what they already did and paid, not what they would do. Never "would you like". -->
+1. The last time [the problem] happened, what happened?
+2. What did you do about it? What did it cost (time, money)?
+3. Do you already pay for something for this? How much, from which budget?
+4. Who decides on a purchase like this?
+5. (Commitment) Would you agree to [a trial / a meeting with the decision maker / a letter of intent]?
+
+## Rules
+- Praise is not a purchase. "Great idea" does not count.
+- Do not pitch before question 4: first listen to what they already do.
+- Write down their exact words, not your interpretation.
+
+## Grid (copy into human/${t.id}.md)
+
+| # | Date | Role | Had the problem (dated fact) | Current spend | Commitment asked | Answer |
+|---|---|---|---|---|---|---|
+| 1 | | | | | | |
+`;
 }

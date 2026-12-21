@@ -4,6 +4,9 @@ runs/
 # Workspaces of the previous single-project version (v0.1), kept locally, no longer used.
 projects/
 
+# Registry of existing products shared by runs (research notes, private by default).
+known/
+
 # Secrets & local
 .env
 .env.*

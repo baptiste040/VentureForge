@@ -72,9 +72,11 @@ Rules enforced by the CLI (`node scripts/vf.mjs`), not by prompt:
 | An idea is a project, not a phrase | from schema 4, an idea cannot pass the screen without a card saying customer, problem, product, who pays and the large version, a "project or feature?" verdict and a potential grade |
 | "Already exists" needs a used product | a screen kill on `exists` is refused without the sign that the targeted customer already uses the existing solution |
 | An idea cannot be killed on a feeling | `kill` requires a failed check; "already exists" needs the existing solution's URL; "off-brief" needs the criterion id; an attack kill needs evidence; a test kill needs a failed test |
+| A kill criterion cannot be read two ways | from schema 5, `test add` refuses a criterion without a number or joining two conditions with "and", and requires what counts and what does not; a result that left its method must say so and is `inconclusive` unless the deviation is justified |
 | Kill criteria are written before the test | `test.json` is written only by the CLI; a recorded result cannot be replaced; a hook denies direct edits |
 | A test result is backed by raw output | `test result` requires an existing artifact file inside the run |
-| Agents cannot claim demand | a `demand` test can only be closed with a file under `human/` |
+| Agents cannot claim demand | a `demand` test can only be closed with a file under `human/`; `vf kit` prepares the conversations (who, questions, grid) in the test folder, which cannot close it |
+| Known products are not researched twice | `known/` holds the products found by earlier runs with their sign of adoption and the date checked; `vf known add` refuses an entry without them, `vf known search` flags entries older than 90 days |
 | The report cannot say more than the registers | `report` is generated from the files and refuses to run if lint fails |
 
 These checks catch missing work, not bad work. The orchestrating session is instructed to open the sources behind the important kills and to compare test artifacts with recorded results; that part is judgment and is not mechanically enforced.
@@ -113,6 +115,7 @@ node scripts/vf.mjs report          # regenerate RESULTS.md
 
 - **Not benchmarked.** There is no measurement yet showing this funnel finds better ideas than a single well-written prompt. Treat its output as a structured, sourced first pass.
 - **Run end to end once** (a brief on AI against disinformation, before tension and market grading existed). That run showed generators working from search snippets of press and research rather than from users, and red teams running out of web searches after 3-5 queries; the prompts were changed in response, and the changed prompts have not been exercised yet.
+- Strict kill criteria, the demand kit and the `known/` registry were added after the third run, with tests for the CLI rules; the prompts that use them have not been exercised on a live run. The registry was seeded by hand with 23 products from that run; how well a word search finds a product described in other words is untested.
 - The model split, the two-pass screen and the quick size were added after the third run and have not been exercised on a live run yet. A lighter model reads sources less carefully, so expect more doubtful screen kills; the manager still opens the sources behind the kills that matter.
 - Tension and market levels measure what is written publicly. They are not demand.
 - The card, the "project or feature?" check and the potential grade were added after the second run (AI and cybersecurity), which ended on one narrow feature. They were first exercised on the third run (same brief, 47 ideas). Whether a card is understandable and whether a potential grade is fair are judgments no check enforces.

@@ -8,7 +8,7 @@ const L = {
     screened: 'ont passé le test rapide', attacked: 'ont survécu à l\'attaque', finalists: 'finalistes', standing: 'encore debout après les tests',
     criteria: 'Critères (fixés avant la génération)', must: 'éliminatoire', want: 'souhaité',
     finalistsH: 'Finalistes', none: 'Aucune idée n\'a atteint ce stade.', unranked: 'non classée',
-    against: 'Meilleur argument contre', tests: 'Tests', kind: 'Type', question: 'Question', kill: 'Critère d\'échec (écrit avant)',
+    against: 'Meilleur argument contre', tests: 'Tests', kind: 'Type', question: 'Question', kill: 'Critère d\'échec (écrit avant)', deviation: '— écart à la méthode :',
     outcome: 'Résultat', measured: 'Mesuré', planned: 'prévu, non exécuté', notTested: 'Non testé',
     demand: 'la demande (des gens paieraient-ils ?) — nécessite des retours réels fournis par toi',
     unknowns: 'Inconnues restantes du test rapide', noTests: 'Aucun test enregistré.',
@@ -32,7 +32,7 @@ const L = {
     screened: 'passed the quick screen', attacked: 'survived the attack', finalists: 'finalists', standing: 'still standing after tests',
     criteria: 'Criteria (fixed before generation)', must: 'eliminatory', want: 'preferred',
     finalistsH: 'Finalists', none: 'No idea reached this stage.', unranked: 'unranked',
-    against: 'Strongest argument against', tests: 'Tests', kind: 'Kind', question: 'Question', kill: 'Kill criterion (written before)',
+    against: 'Strongest argument against', tests: 'Tests', kind: 'Kind', question: 'Question', kill: 'Kill criterion (written before)', deviation: '— deviation from the method:',
     outcome: 'Outcome', measured: 'Measured', planned: 'planned, not run', notTested: 'Not tested',
     demand: 'demand (would people pay?) — needs real-world feedback supplied by you',
     unknowns: 'Unknowns left by the quick screen', noTests: 'No test registered.',
@@ -112,7 +112,7 @@ export function buildReport(slug) {
     if (mine.length) {
       out.push(`| ${t.kind} | ${t.question} | ${t.kill} | ${t.outcome} | ${t.measured} |`, '|---|---|---|---|---|');
       for (const x of mine) {
-        out.push(`| ${t.kinds[x.kind] ?? x.kind} | ${cell(x.question)} | ${cell(x.kill_criteria)} | ${x.status === 'done' ? `**${t.out[x.outcome]}**` : t.planned} | ${x.status === 'done' ? `${cell(x.result)} (\`${x.artifact}\`)` : '—'} |`);
+        out.push(`| ${t.kinds[x.kind] ?? x.kind} | ${cell(x.question)} | ${cell(x.kill_criteria)} | ${x.status === 'done' ? `**${t.out[x.outcome]}**` : t.planned} | ${x.status === 'done' ? `${cell(x.result)}${x.deviation ? ` ${t.deviation} ${cell(x.deviation)}` : ''} (\`${x.artifact}\`)` : '—'} |`);
       }
       out.push('');
     } else out.push(t.noTests, '');

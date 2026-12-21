@@ -31,6 +31,8 @@ node scripts/vf.mjs test result <test-id> --outcome pass|fail|inconclusive \
   --artifact tests/<test-id>/<raw-output-file> --run <slug>
 ```
 
+If you could not follow the registered method (another sample, source or population, fewer cases), add `--deviation "<what changed>"`. Record `inconclusive`, unless the deviation does not change the answer: then add `--deviation-ok "<why>"`. Use `counts` and `excludes` in `test.json` to classify borderline cases; do not invent a third reading.
+
 Apply the kill criterion literally. If it was met, the outcome is `fail` even if the idea still looks promising to you; say what you think in your return, not in the outcome. `test.json` is written only by the CLI.
 
 ## Return (≤ 120 words)

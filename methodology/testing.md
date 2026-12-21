@@ -8,12 +8,20 @@ Research tells you what people wrote. A test tells you what happens when you try
 node scripts/vf.mjs test add I7 --kind data \
   --question "Do public logs contain enough labelled benign hits per rule?" \
   --method "Extract hits for 5 rules from dataset X; count benign and attack rows" \
-  --kill "Fewer than 3 rules with >= 20 benign hits"
+  --kill "Fewer than 3 rules with >= 20 benign hits" \
+  --counts "a log line matched by the rule and labelled benign by the dataset" \
+  --excludes "lines the dataset leaves unlabelled; duplicates of the same event"
 ```
 
 The kill criterion is fixed at that moment: `test.json` is written only by the CLI and a recorded result cannot be replaced. If the criterion turns out to be badly chosen, register a new test and say why — do not reinterpret the old one.
 
 A good kill criterion is a number or an observable fact decided in advance. "Results are disappointing" is not one.
+
+From schema 5 the CLI enforces three rules, learnt from tests that passed without answering their question:
+
+- **A number.** The criterion contains a count or a threshold.
+- **One condition.** "A and B" kills only when both hold, so the test passes as soon as one of them fails and the real question stays open. Register one test per condition. If the "and" sits inside a single condition ("status and date shown together"), add `--one-condition`.
+- **What counts, what does not.** `--counts` and `--excludes` settle in advance the borderline cases the tester will meet. Example: a test on "public results of attacks by a third party" must say whether a one-off researcher's demonstration counts; left open, the same data read one way passes and read the other way fails.
 
 ## Kinds
 
@@ -46,7 +54,10 @@ node scripts/vf.mjs test result I7-T1 --outcome pass|fail|inconclusive \
 - `artifact` is the raw output; it must exist.
 - `fail` means the kill criterion was met → `vf kill <idea> --stage test`. Keeping a failed idea alive needs a stated reason and a new test.
 - `inconclusive` is a real outcome: the test could not answer. It is neither a pass nor a fail.
+- **Deviation.** If the method could not be followed as registered (another sample, another source, fewer cases, a different population), say so with `--deviation "..."`. The outcome is then `inconclusive`, unless `--deviation-ok "..."` says why the deviation does not change the answer; the report prints the deviation next to the result.
 
 ## Demand
+
+`node scripts/vf.mjs kit <test-id>` writes `tests/<test-id>/kit.md` for a demand test: the question, the fixed kill criterion with what counts and what does not, sections *who to contact* and *questions* that the manager fills from the card and the attack (profiles, not invented names; questions about what people already did and paid, never "would you like"), the rules, and the grid the human copies into `human/<test-id>.md`. The kit is not human material and cannot close the test.
 
 Agents cannot test demand. A `demand` test can be registered (so the report shows it as planned) but only closed with material the human supplies under `human/` — raw notes or exports, not a summary written by an agent. Praise is not payment: "they liked it" closes nothing.
