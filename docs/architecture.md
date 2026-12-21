@@ -74,10 +74,12 @@ Judgment (instructed in the skill and agent prompts, not enforced): whether a pi
 | `.claude/agents/` | idea-generator, screener, red-team, tester |
 | `.claude/settings.json` | CLI permissions and hook registration |
 | `methodology/funnel.md`, `testing.md` | formats and standards the agents follow |
+| `methodology/benchmark.md` | protocol to compare the funnel with a single prompt (not run yet) |
 | `scripts/vf.mjs` | CLI |
 | `scripts/lib/core.mjs` | paths, registers, atomic JSON |
 | `scripts/lib/lint.mjs` | transition and consistency rules |
 | `scripts/lib/report.mjs` | `RESULTS.md` (fr / en labels), funnel counts |
 | `scripts/hooks/` | `session-start.mjs`, `guard.mjs` |
 | `tests/` | `funnel.test.mjs`, `hooks.test.mjs` |
-| `docs/spec.md` | original v0.1 specification, historical only |
+| `known/` (git-ignored) | products found by earlier runs, one JSON file each |
+| `runs/<slug>/` (git-ignored) | one funnel run: brief, criteria, ideas, attacks, tests, human material, cost, `RESULTS.md`, `pitch.html` |

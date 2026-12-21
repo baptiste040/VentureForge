@@ -13,6 +13,7 @@ known/
 !.env.example
 node_modules/
 .claude/settings.local.json
+.claude/scheduled_tasks.lock
 *.log
 
 # Source PDF of the spec (text version lives in docs/spec.md)

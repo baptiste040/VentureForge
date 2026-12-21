@@ -30,7 +30,7 @@ Requirements: [Claude Code](https://claude.com/claude-code), Node.js ≥ 18. No 
 ```bash
 git clone https://github.com/baptiste040/VentureForge.git
 cd VentureForge
-npm test          # 7 tests: funnel rules, report, hooks
+npm test          # 12 tests: funnel rules, report, hooks
 claude            # CLAUDE.md, agents, skill and hooks load automatically
 ```
 
@@ -39,7 +39,8 @@ Web research uses Claude Code's built-in WebSearch / WebFetch.
 ## Use
 
 ```
-/venture-forge <niche or brief>      start a funnel (paste the hackathon brief, or describe the niche)
+/venture-forge <niche or brief>      start a funnel (quick size: 4 angles, 20-28 ideas)
+/venture-forge <brief> complet       wide size: 6-8 angles, 30-45 ideas, up to 10 attacked
 /venture-forge resume                continue the active run from disk
 /venture-forge status                where the active run stands
 ```
@@ -56,6 +57,8 @@ The run goes end to end without asking for confirmation. It stops only if a test
 - **Finalists, ranked**: the pitch, the strongest argument against, each test with its kill criterion (written before the test), the outcome and the measured numbers, then what was not tested.
 - **Criteria** used to judge relevance, fixed before any idea was generated.
 - **All ideas**: one line each, with the stage where it died, the reason, and links to the sources.
+
+Also `runs/<slug>/pitch.html`, a page that defends each standing finalist with reconstitutions built from real test cases (advocacy, not the record), and for each demand test a conversation kit in `tests/<id>/kit.md`.
 
 Behind it, in `runs/<slug>/`: `brief.md`, `criteria.json`, one file per idea (`ideas/I<n>.json`), one attack report per surviving idea (`attack/`), one directory per test with its script and raw output (`tests/`).
 
@@ -95,13 +98,15 @@ The main Claude Code session orchestrates (see `CLAUDE.md` and `.claude/skills/v
 
 ### Cost
 
-A run costs mostly what the agents read on the web. The third run (47 ideas, everything on the session's top model, every idea fully graded) used about 820 000 tokens for the screen and 665 000 for the attack. In response:
+A run costs mostly what the agents read on the web. The third run (47 ideas, every agent on the session's top model, every idea fully graded) recorded about 2.1 million tokens for 23 of its agents: 0.82 M for the screen, 0.67 M for the attack, 0.54 M for the tests (7 generators and the orchestrating session not counted). Since then:
 
 - generation and screening run on Sonnet; attack and tests keep the session's model;
 - the screen has two passes, so tension, market and the card are researched only for ideas that survive the cheap checks and a comparison on potential;
-- the default run is **quick** (4 angles, 20-28 ideas, at most 5 attacked, one test per finalist at first); add `complet` or `full` to the brief for the wide version (6-8 angles, 30-45 ideas, at most 10 attacked).
+- products already found are kept in `known/` and not researched again;
+- agents run in waves of at most 4, each told its search budget;
+- two sizes: **quick** (default) and **complet / full**.
 
-The saving has not been measured yet, and the sizes are instructions in the skill, not limits enforced by code.
+`vf cost add` records each agent's tokens and `RESULTS.md` sums them, so the next run can be compared with this one.
 
 ## CLI
 
@@ -110,22 +115,26 @@ node scripts/vf.mjs help
 node scripts/vf.mjs status          # funnel counts, what is waiting at each stage
 node scripts/vf.mjs lint            # check criteria, ideas, tests
 node scripts/vf.mjs report          # regenerate RESULTS.md
+node scripts/vf.mjs kit <test-id>   # conversation kit for a demand test
+node scripts/vf.mjs known search <words>   # products already found by earlier runs
+node scripts/vf.mjs cost            # tokens per stage and model
 ```
 
 ## Limits
 
 - **Not benchmarked.** There is no measurement yet showing this funnel finds better ideas than a single well-written prompt; `methodology/benchmark.md` describes the comparison, which has not been run. Treat its output as a structured, sourced first pass.
-- **Run end to end once** (a brief on AI against disinformation, before tension and market grading existed). That run showed generators working from search snippets of press and research rather than from users, and red teams running out of web searches after 3-5 queries; the prompts were changed in response, and the changed prompts have not been exercised yet.
-- Waves of at most 4 agents, threads pasted by the human (`human/voices/`) and the cost record (`vf cost`) were added after the third run and have not been exercised; the cost record counts agents only, not the orchestrating session.
-- Strict kill criteria, the demand kit and the `known/` registry were added after the third run, with tests for the CLI rules; the prompts that use them have not been exercised on a live run. The registry was seeded by hand with 23 products from that run; how well a word search finds a product described in other words is untested.
-- The model split, the two-pass screen and the quick size were added after the third run and have not been exercised on a live run yet. A lighter model reads sources less carefully, so expect more doubtful screen kills; the manager still opens the sources behind the kills that matter.
+- **Three runs so far** (AI against disinformation; AI and cybersecurity, twice). The first showed generators working from press snippets rather than users; the second ended on one narrow feature, which led to the startup card, the "project or feature?" check and the potential grade; the third (47 ideas) exercised those and ended with two finalists standing and demand not tested.
+- **Not yet exercised on a live run**, though their CLI rules are tested: the Sonnet split, the two-pass screen and the two sizes; strict kill criteria (`counts` / `excludes` / `deviation`); the demand kit; the `known/` registry (seeded by hand with 23 products; how well a word search finds a product described in other words is untested); threads pasted under `human/voices/`; waves of 4 agents; the cost record. A lighter model reads sources less carefully, so expect more doubtful screen kills; the manager still opens the sources behind the kills that matter.
 - Tension and market levels measure what is written publicly. They are not demand.
-- The card, the "project or feature?" check and the potential grade were added after the second run (AI and cybersecurity), which ended on one narrow feature. They were first exercised on the third run (same brief, 47 ideas). Whether a card is understandable and whether a potential grade is fair are judgments no check enforces.
-- The pitch page (`runs/<slug>/pitch.html`) is written by the manager from the run's files, following rules in the skill. Unlike `RESULTS.md` it is not generated by code and no check enforces those rules: treat it as advocacy and `RESULTS.md` as the record.
+- Whether a card is understandable and whether a potential grade is fair are judgments no check enforces.
+- The pitch page is written by the manager from the run's files, following rules in the skill. Unlike `RESULTS.md` it is not generated by code and no check enforces those rules: treat it as advocacy and `RESULTS.md` as the record.
 - Screening is fast by design, so a kill can be wrong. Every kill keeps its reason and source so you can overturn it (`vf revive`).
 - Sources are checked by agents; a URL in the table means a page was found, and `(search snippet only)` marks the ones that were not opened.
+- The cost record counts the tokens agents report, not the orchestrating session.
 - The guard hook is a guardrail, not a security boundary.
 
 ## History
 
-v0.1 was a single-project "entrepreneurial operating environment" (stages, gates, investment committee, build workflow). It went deep on one idea and stopped at a recommendation. v0.2 replaces it with the funnel. `docs/spec.md` is the original v0.1 specification, kept for reference; it does not describe the current system. Old `projects/` workspaces are left in place locally and are no longer read.
+- **v0.1** was a single-project "entrepreneurial operating environment" (stages, gates, investment committee, build workflow). It went deep on one idea and stopped at a recommendation. Its specification is in the git history (`docs/spec.md`, removed in v0.3).
+- **v0.2** replaced it with the funnel, then added tension and market grades (schema 3) and the startup card (schema 4).
+- **v0.3**: cost (Sonnet for generation and screening, two-pass screen, two sizes, cost record), strict kill criteria (schema 5), demand kit, shared registry of known products, threads pasted by the human, agent waves, benchmark protocol.

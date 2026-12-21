@@ -1,6 +1,6 @@
 {
   "name": "ventureforge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Idea funnel for Claude Code: generate many ideas for a niche or brief, kill them one by one with evidence, test the survivors",
   "private": true,
   "type": "module",
