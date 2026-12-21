@@ -8,6 +8,7 @@ import {
   now, nonEmpty, readJSON, writeJSON, runDir, listRuns, getActive, setActive, resolveSlug, p,
   loadState, saveState, loadCriteria, criteriaHash,
   loadIdeas, loadIdea, saveIdea, nextIdeaId, blankIdea, loadTests,
+  COST_STAGES, loadCost,
   KNOWN_DIR, KNOWN_STALE_DAYS, knownSlug, plainWords, loadKnown, knownAge,
 } from './lib/core.mjs';
 import { lintAll, lintCriteria, lintIdea, lintTest, context } from './lib/lint.mjs';
@@ -35,6 +36,10 @@ Tests (kill criteria are written before the test runs and cannot be edited after
   test result <test-id> --outcome ${TEST_OUTCOMES.join('|')} --result "..." --artifact <path in the run>
            [--deviation "how the method was not followed" [--deviation-ok "why it still answers"]]
   kit <test-id>                              write the conversation kit of a demand test (tests/<id>/kit.md)
+
+Cost (tokens reported by each agent when it finishes)
+  cost add --stage ${COST_STAGES.join('|')} --agent <name> --tokens <n> [--model <name>] [--note "..."]
+  cost                                       totals per stage and model
 
 Known products (shared by all runs, in known/)
   known search <words...>                    existing products matching the words (best first), with the age of the check
@@ -310,6 +315,24 @@ const cmds = {
     const fr = loadState(slug).lang !== 'en';
     fs.writeFileSync(out, fr ? kitFr(t, idea, slug) : kitEn(t, idea, slug));
     console.log(`Wrote runs/${slug}/tests/${t.id}/kit.md. Fill its "who to contact" and "questions" sections from the card and the attack, then hand it to the human. Their notes go to runs/${slug}/human/${t.id}.md.`);
+  },
+
+  cost({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const rows = loadCost(slug);
+    if (pos[0] === 'add') {
+      if (!COST_STAGES.includes(opt.stage)) throw new VFError(`--stage must be one of ${COST_STAGES.join(', ')}`);
+      const tokens = Number(opt.tokens);
+      if (!Number.isInteger(tokens) || tokens <= 0) throw new VFError('--tokens must be a positive whole number (the agent\'s reported token count).');
+      rows.push({ at: now(), stage: opt.stage, agent: str(opt.agent, 'agent'), model: nonEmpty(opt.model) ? opt.model : 'unknown', tokens, ...(nonEmpty(opt.note) ? { note: opt.note } : {}) });
+      writeJSON(p(slug, 'cost.json'), rows);
+      return console.log(`Recorded ${tokens} tokens (${opt.stage}, ${opt.agent}).`);
+    }
+    if (!rows.length) return console.log('No cost recorded. After each agent finishes: vf cost add --stage ... --agent ... --tokens <n>');
+    const by = {};
+    for (const r of rows) { const k = `${r.stage} · ${r.model}`; by[k] = by[k] ?? { n: 0, tokens: 0 }; by[k].n++; by[k].tokens += r.tokens; }
+    for (const [k, v] of Object.entries(by)) console.log(`${k.padEnd(28)} ${String(v.n).padStart(3)} agents  ${v.tokens.toLocaleString('en-US').padStart(12)} tokens`);
+    console.log(`${'total'.padEnd(28)} ${String(rows.length).padStart(3)} agents  ${rows.reduce((a, r) => a + r.tokens, 0).toLocaleString('en-US').padStart(12)} tokens (agents only, not the orchestrating session)`);
   },
 
   known({ pos, opt }) {

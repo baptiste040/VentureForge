@@ -56,6 +56,9 @@ new ──advance──▶ screened ──advance──▶ attacked ──advanc
 - **Demand kit.** `vf kit <test-id>` writes `tests/<id>/kit.md` (not under `human/`, so it can never close the test it prepares).
 - **`known/`: products shared across runs.** One JSON file per product (several screeners write at once), with url, what it does, sign of adoption and the date of the check; `vf known search` ranks by matching words and flags entries older than 90 days. Git-ignored like `runs/`. Names are added by agents or the manager, not guessed from evidence sources (a source is often a newspaper).
 
+- **Cost record.** `vf cost add` appends the token count each agent reports to `runs/<slug>/cost.json`; the report sums it per stage and model. The orchestrating session's usage is not visible to the CLI.
+- **Pasted threads.** A `user-voice` item may carry `artifact` under `human/` (a thread the human copied from a site agents cannot read); it then must exist and be marked `read: full`.
+
 ## What is enforced vs. what is judgment
 
 Enforced (tested in `tests/`): the transition rules listed in the README, CLI ownership of `state.json` / `test.json`, secret patterns, permission prompts on external actions, report generation.

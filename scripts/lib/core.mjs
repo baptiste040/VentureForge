@@ -190,3 +190,8 @@ export function loadKnown() {
   return fs.readdirSync(KNOWN_DIR).filter((f) => f.endsWith('.json')).map((f) => readJSON(path.join(KNOWN_DIR, f))).filter(Boolean);
 }
 export const knownAge = (k) => Math.floor((Date.now() - Date.parse(k.checked)) / 86400000);
+
+// Cost of a run, as reported by the agents' completion notices (tokens per agent). Written by the
+// CLI only; the orchestrating session's own usage is not visible to it and is not included.
+export const COST_STAGES = ['generate', 'screen', 'attack', 'test', 'other'];
+export const loadCost = (slug) => readJSON(p(slug, 'cost.json'), []);

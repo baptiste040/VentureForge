@@ -260,3 +260,25 @@ test('known products: shared registry with proof of adoption, searched by words,
     assert.equal(s.json('known/permitly.json').previously_checked, '2020-01-01');
   } finally { s.cleanup(); }
 });
+
+test('a thread pasted by the human counts as a user read in full; costs are recorded and reported', () => {
+  const s = seeded();
+  try {
+    passScreen(s, 'I1');
+    s.edit('runs/civic/ideas/I1.json', (i) => { i.evidence[0] = { ...i.evidence[0], artifact: 'human/voices/thread.md' }; });
+    assert.match(s.vf('advance', 'I1').out, /artifact "human\/voices\/thread\.md" does not exist/);
+    s.edit('runs/civic/ideas/I1.json', (i) => { i.evidence[0].artifact = 'tests/x.md'; });
+    assert.match(s.vf('advance', 'I1').out, /a pasted thread must be under human\//);
+    s.file('runs/civic/human/voices/thread.md', 'https://example.com/thread\nresident: I waited 7 months');
+    s.edit('runs/civic/ideas/I1.json', (i) => { i.evidence[0].artifact = 'human/voices/thread.md'; });
+    assert.match(s.vf('advance', 'I1').out, /I1 -> screened/);
+
+    assert.match(s.vf('cost', 'add', '--stage', 'screen', '--agent', 'a1', '--tokens', 'lots').out, /positive whole number/);
+    s.vf('cost', 'add', '--stage', 'screen', '--agent', 'a1', '--tokens', '80000', '--model', 'sonnet');
+    s.vf('cost', 'add', '--stage', 'attack', '--agent', 'a2', '--tokens', '60000', '--model', 'opus');
+    assert.match(s.vf('cost').out, /total\s+2 agents\s+140,000 tokens/);
+    passAttack(s, 'I1'); s.vf('advance', 'I1'); s.vf('advance', 'I1'); s.vf('rank', 'I1');
+    s.vf('report');
+    assert.match(s.read('runs/civic/RESULTS.md'), /## Coût[\s\S]*screen \| sonnet \| 1 \|/);
+  } finally { s.cleanup(); }
+});

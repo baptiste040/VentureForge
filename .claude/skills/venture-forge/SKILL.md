@@ -26,11 +26,17 @@ A run costs mostly what the agents read. Two sizes:
 | attacked | at most 5 | at most 10 |
 | tests registered at first | 1 per finalist (the cheapest that can kill) | 1-3 per finalist |
 
+**Web search is a shared quota.** Agents launched together draw on the same search budget, and in the third run most red teams and testers stopped after 3-4 searches. Launch red teams and testers in **waves of at most 4**, the next wave when one finishes; screeners and generators in waves of at most 4 as well in a full run. Tell each agent its budget in the prompt (screener first pass: 3 searches per idea; red team: about 6; tester: what the method needs) and to fetch known URLs (from the idea file, `known/`) before searching.
+
+**Cost record.** Each agent's completion notice gives its token count. Record it right away: `node scripts/vf.mjs cost add --stage generate|screen|attack|test --agent <name or id> --tokens <n> --model <model>`. `RESULTS.md` prints the totals. Your own session's usage is not visible; say so if the user asks.
+
 Models: **idea-generator** and **screener** run on Sonnet (set in their agent files); **red-team** and **tester** inherit the session's model, because a wrong judgement there costs a good idea. Do not override this unless the user asks. Say in the final message which size was run.
 
 Run the funnel end to end without stopping for confirmation. Stop only for the things in *When to ask the user* below.
 
 ## 1. Brief and criteria
+
+0. **Pasted threads.** Agents cannot read some sites where users speak (Reddit refuses them). If the user has threads to share, they paste each one, with its URL on the first line, into `runs/<slug>/human/voices/<name>.md`. Tell the user this once at the start of a run, then continue without waiting. Never fetch those sites by a workaround.
 
 1. `node scripts/vf.mjs init <slug> --title "<short title>" --lang <fr|en>` (lang = the user's language).
 2. Save the brief **verbatim** in `runs/<slug>/brief.md`.
@@ -76,7 +82,7 @@ Then check the work yourself:
 
 ## 5. Attack
 
-Invoke one **red-team** per `screened` idea, in parallel. Each writes `attack/<id>.md`, sets the verdict, and kills or advances.
+Invoke one **red-team** per `screened` idea, in waves of at most 4 (see *Web search is a shared quota*). Each writes `attack/<id>.md`, sets the verdict, and kills or advances.
 
 Read the reports. Generic criticism or a `fatal` verdict resting on speculation goes back.
 
@@ -95,7 +101,7 @@ For each finalist, register the cheapest test that can kill it from the red team
 
 Before registering, read each criterion as the tester will: one condition, a number, and the borderline cases settled by `--counts` / `--excludes`. If the same data could be read as a pass and as a fail, rewrite it. The CLI refuses "A and B" criteria and criteria without a number (schema 5).
 
-Invoke one **tester** per registered test (parallel across ideas; sequential within one idea when a later test depends on an earlier one). After each result:
+Invoke one **tester** per registered test (waves of at most 4 across ideas; sequential within one idea when a later test depends on an earlier one). After each result:
 - `fail` → `node scripts/vf.mjs kill <idea> --stage test --reason "..."`.
 - `inconclusive` → say what blocked it; register a different test if one can answer the question.
 - Check that the artifact exists and that the recorded numbers match it, and that a changed method was recorded as `--deviation`.

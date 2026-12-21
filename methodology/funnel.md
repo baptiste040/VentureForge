@@ -82,7 +82,7 @@ Evidence lives inside the idea it concerns; ids are local to the idea (`E1`, `E2
 | type | what it is | needs |
 |---|---|---|
 | `source` | a page: product, pricing, docs, article, dataset | `url`, `read` |
-| `user-voice` | real users speaking: reviews, forum threads, issues | `url`, `read` |
+| `user-voice` | real users speaking: reviews, forum threads, issues | `url`, `read`; for a thread the human pasted, also `artifact` under `human/voices/` and `read: full` |
 | `assumption` | believed, not found | — |
 | `human` | material the human supplied (call notes, exports) | `artifact` under `human/` |
 

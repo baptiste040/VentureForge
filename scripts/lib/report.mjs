@@ -1,6 +1,6 @@
 // RESULTS.md: the single deliverable of a run. Generated only from the registers,
 // so it cannot say more than what was recorded.
-import { loadState, loadCriteria, loadIdeas, loadTests, TEST_KINDS } from './core.mjs';
+import { loadState, loadCriteria, loadIdeas, loadTests, TEST_KINDS, loadCost } from './core.mjs';
 
 const L = {
   fr: {
@@ -25,6 +25,7 @@ const L = {
     plain: 'En clair', customer: 'Client', product: 'Produit', payer: 'Qui paie', first: 'Premiers clients', whyNow: 'Pourquoi maintenant', vision: 'Si ça marche', hard: 'Ce qui est difficile',
     potential: 'Potentiel', ptm: 'Potentiel / Tension / Signal',
     pl: ['0/3 — confort', '1/3 — utile à une niche', '2/3 — vrai marché ou effet fort sur une population définie', '3/3 — change la façon de travailler d\'un métier ou d\'un secteur'],
+    cost: 'Coût', costCols: 'Étape | Modèle | Agents | Tokens', total: 'Total', costNote: 'Tokens déclarés par les agents à la fin de leur travail ; la session qui orchestre n\'est pas comptée.',
     limits: 'Limites', limitsText: 'Tout ce qui précède vient de recherches en ligne et de tests exécutés par des agents. Une idée « encore debout » n\'est pas une idée validée : personne n\'a été contacté sauf mention contraire.',
   },
   en: {
@@ -49,6 +50,7 @@ const L = {
     plain: 'In plain words', customer: 'Customer', product: 'Product', payer: 'Who pays', first: 'First customers', whyNow: 'Why now', vision: 'If it works', hard: 'What is hard',
     potential: 'Potential', ptm: 'Potential / Tension / Signal',
     pl: ['0/3 — a convenience', '1/3 — useful to a niche', '2/3 — real market or strong effect on a defined population', '3/3 — changes how a whole trade or sector works'],
+    cost: 'Cost', costCols: 'Stage | Model | Agents | Tokens', total: 'Total', costNote: 'Tokens reported by the agents when they finished; the orchestrating session is not counted.',
     limits: 'Limits', limitsText: 'Everything above comes from online research and tests run by agents. An idea "still standing" is not a validated idea: nobody was contacted unless stated otherwise.',
   },
 };
@@ -140,6 +142,14 @@ export function buildReport(slug) {
     const reason = k ? (k.stage === 'dedupe' ? `${cell(k.reason)} (= ${k.duplicate_of})` : cell(k.reason)) : '';
     const tm = v3 ? `${i.status === 'new' || k?.stage === 'dedupe' ? '—' : `${v4 ? `${i.potential?.level ?? 0}/3 · ` : ''}${i.screen?.tension?.level ?? 0}/3 · ${i.market?.level ?? 0}/2`} | ` : '';
     out.push(`| ${i.id} | **${cell(i.title)}** — ${cell(i.pitch)} | ${tm}${t.st[i.status]} | ${k ? t.stage[k.stage] : ''} | ${reason} | ${src} |`);
+  }
+  const cost = loadCost(slug);
+  if (cost.length) {
+    const by = {};
+    for (const r of cost) { const k = `${r.stage} | ${r.model}`; by[k] = by[k] ?? [0, 0]; by[k][0]++; by[k][1] += r.tokens; }
+    out.push('', `## ${t.cost}`, '', `| ${t.costCols} |`, '|---|---|---|---|');
+    for (const [k, [n, tok]] of Object.entries(by)) out.push(`| ${k} | ${n} | ${tok.toLocaleString('fr-FR')} |`);
+    out.push(`| ${t.total} | | ${cost.length} | ${cost.reduce((a, r) => a + r.tokens, 0).toLocaleString('fr-FR')} |`, '', t.costNote);
   }
   out.push('', `## ${t.limits}`, '', t.limitsText, '');
   return out.join('\n');

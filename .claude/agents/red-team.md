@@ -34,7 +34,7 @@ Run slug, one idea id.
 Do not register tests yourself: the manager registers them for the ideas it selects.
 
 ## Search budget
-Web searches may be limited to a handful per run. Spend them in this order: (1) the strongest possible existing competitor, (2) the open point the manager named, (3) technology direction, (4) everything else. Fetching a known URL costs less than a new search. If you run out, list the queries you could not run.
+Web searches are a shared quota: expect about 6, unless the manager gives another number. Spend them in this order: (1) the strongest possible existing competitor, (2) the open point the manager named, (3) technology direction, (4) everything else. Fetching a known URL costs less than a new search. If you run out, list the queries you could not run.
 
 ## Ambition
 You attack whether the project can work, not whether it is comfortable. "Hard to build", "needs partnerships", "long sales cycle" are costs to state, not verdicts. `fatal` is for: the customer is already served by a product people use; the central assumption is contradicted by a source; a `must` criterion cannot be met. Also say, in one paragraph of the report, what the strongest version of this project would look like and what single fact would have to be true for it to be large. Correct the card (`payer`, `first_customers`, `hard`) and the `potential` level when your research contradicts them.

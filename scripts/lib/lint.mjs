@@ -110,6 +110,13 @@ function lintEvidenceItems(slug, idea) {
       if (!/^https?:\/\//.test(String(e.url || ''))) errs.push(`${at}: ${e.type} needs a url`);
       if (!['full', 'snippet'].includes(e.read)) errs.push(`${at}: read must be "full" (page fetched) or "snippet" (search result only)`);
     }
+    // A thread the human pasted (a site agents cannot read, such as Reddit) counts as read in full,
+    // provided the copy is under human/ and exists.
+    if (e.type === 'user-voice' && e.artifact != null) {
+      if (!String(e.artifact).replace(/\\/g, '/').startsWith('human/')) errs.push(`${at}: a pasted thread must be under human/ (copied there by the human)`);
+      else if (!fs.existsSync(p(slug, e.artifact))) errs.push(`${at}: artifact "${e.artifact}" does not exist`);
+      else if (e.read !== 'full') errs.push(`${at}: a pasted thread was read in full: set read to "full"`);
+    }
     if (e.type === 'human') {
       if (!nonEmpty(e.artifact) || !String(e.artifact).replace(/\\/g, '/').startsWith('human/')) errs.push(`${at}: human evidence needs an artifact under human/ supplied by the human`);
       else if (!fs.existsSync(p(slug, e.artifact))) errs.push(`${at}: artifact "${e.artifact}" does not exist`);
