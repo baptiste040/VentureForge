@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import {
   p, readText, hasHeading, nonEmpty, criteriaHash,
-  STATUSES, KILL_STAGES, VERDICTS, SCREEN_CHECKS, EVIDENCE_TYPES, TEST_KINDS, TEST_OUTCOMES,
-  loadState, loadCriteria, loadIdeas, loadTests,
+  STATUSES, KILL_STAGES, VERDICTS, SCREEN_CHECKS, EVIDENCE_TYPES, TEST_KINDS, TEST_OUTCOMES, MOAT_KINDS, MOAT_ACCESS, softwareGap,
+  loadState, loadCriteria, loadProblems, loadIdeas, loadTests,
 } from './core.mjs';
 
 const ORDER = { new: 0, screened: 1, attacked: 2, finalist: 3 };
@@ -15,7 +15,12 @@ const graded = (ctx) => (ctx.schema ?? 2) >= 3;
 // From schema 4 an idea is a project, not a feature: it carries a startup card in plain words,
 // a "venture" check (can this be a company or a project of its own?) and a potential grade.
 const venture = (ctx) => (ctx.schema ?? 2) >= 4;
-const checksOf = (ctx) => (venture(ctx) ? [...SCREEN_CHECKS, 'tension', 'venture'] : graded(ctx) ? [...SCREEN_CHECKS, 'tension'] : SCREEN_CHECKS);
+// From schema 6 an idea starts from a proven problem and carries a moat grade. A finalist needs both
+// a proven need and a moat a small team can reach; ideas compare on need, then moat, then potential.
+export const moated = (ctx) => (ctx.schema ?? 2) >= 6;
+export const MIN_NEED = 2;
+export const MIN_MOAT = 2;
+const checksOf = (ctx) => (moated(ctx) ? [...SCREEN_CHECKS, 'tension', 'venture', 'moat'] : venture(ctx) ? [...SCREEN_CHECKS, 'tension', 'venture'] : graded(ctx) ? [...SCREEN_CHECKS, 'tension'] : SCREEN_CHECKS);
 const CARD_REQUIRED = ['customer', 'problem', 'product', 'payer', 'vision'];
 
 // Potential: how big it is if it works. 0 a convenience · 1 useful to a niche ·
@@ -30,16 +35,75 @@ function ventureRules(idea) {
   else if (!nonEmpty(pt.note)) errs.push(`${idea.id} potential: note is empty (who is affected, how many, what changes for them if it works)`);
   return errs;
 }
+
+export const grades = (i) => [i.screen?.tension?.level ?? 0, i.screen?.moat?.level ?? 0, i.potential?.level ?? 0];
+// Negative when a comes before b: need first, then moat, then potential.
+export function compareIdeas(a, b) {
+  const [x, y] = [grades(a), grades(b)];
+  for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return y[k] - x[k];
+  return 0;
+}
+export const eligible = (i) => (i.screen?.tension?.level ?? 0) >= MIN_NEED && (i.screen?.moat?.level ?? 0) >= MIN_MOAT;
+
+// Moat: 0 nothing accumulates, or the scarce asset belongs to someone who has no reason to share it ·
+// 1 a head start only (copyable, public data, or an asset still to be negotiated) · 2 a named scarce asset
+// that grows with the project's own use or sales and that a small team can start building ·
+// 3 same, and a comparable company is shown to hold its position thanks to that kind of asset.
+function moatRules(idea, ids, mustBeGraded) {
+  const m = idea.screen?.moat ?? {};
+  const at = `${idea.id} screen.moat`;
+  if (![0, 1, 2, 3].includes(m.level)) return [`${at}: level must be 0, 1, 2 or 3`];
+  if (!nonEmpty(m.note)) return mustBeGraded ? [`${at}: note is empty (what scarce asset builds up, who holds it today, how a small team gets it)`] : [];
+  const errs = [];
+  const want = m.level >= MIN_MOAT ? 'pass' : m.level === 1 ? 'unknown' : 'fail';
+  if (m.verdict !== want) errs.push(`${at}: level ${m.level} means the verdict is "${want}"`);
+  if (m.level === 0) return errs;
+  if (!MOAT_KINDS.includes(m.kind) || (m.level >= MIN_MOAT && m.kind === 'none')) errs.push(`${at}: kind must be one of ${MOAT_KINDS.slice(1).join(', ')}${m.level === 1 ? ' or none' : ''}`);
+  if (!MOAT_ACCESS.includes(m.access)) errs.push(`${at}: access must be one of ${MOAT_ACCESS.join(', ')}`);
+  if (m.access === 'blocked') errs.push(`${at}: access "blocked" means level 0 (the asset belongs to someone who will not share it)`);
+  if (m.level >= MIN_MOAT) {
+    const map = new Map((idea.evidence ?? []).map((e) => [e.id, e]));
+    const ev = (m.evidence ?? []).filter((id) => ids.has(id));
+    for (const k of ['asset', 'owner', 'path']) if (!nonEmpty(m[k]) || m[k].trim().length < 15) errs.push(`${at}.${k}: missing (${{ asset: 'the scarce thing that builds up', owner: 'who holds it today, or that nobody does', path: 'how a small team starts building it, and why it grows with each customer' }[k]})`);
+    if (m.access === 'open') errs.push(`${at}: an "open" asset is available to every competitor: level 1 at most`);
+    if (m.access === 'negotiated' && !ev.some((id) => map.get(id).type === 'human')) errs.push(`${at}: a "negotiated" asset is level 1 until the human supplies the holder's agreement (evidence of type human)`);
+    if (ev.length === 0) errs.push(`${at}: level ${m.level} needs evidence (who holds or lacks this asset today)`);
+    if (m.level === 3 && !ev.some((id) => map.get(id).read === 'full')) errs.push(`${at}: level 3 needs a page read in full showing a comparable company protected by this kind of asset`);
+  }
+  return errs;
+}
+
+// A problem worth generating ideas for: users say it themselves (2), or already pay for or build a workaround (3).
+export function lintProblem(slug, pb) {
+  const { errs, ids } = lintEvidenceItems(slug, pb);
+  const at = `problem ${pb.id}`;
+  for (const k of ['title', 'who', 'problem']) if (!nonEmpty(pb[k]) || (k !== 'title' && pb[k].trim().length < 15)) errs.push(`${at}: missing ${k}`);
+  if (![2, 3].includes(pb.level)) errs.push(`${at}: level must be 2 or 3. A problem only reported by third parties does not start an idea`);
+  else errs.push(...needProof(pb.level, pb.workaround, [...ids].map((id) => pb.evidence.find((e) => e.id === id)), at));
+  return errs;
+}
+
+function needProof(level, workaround, ev, at) {
+  const errs = [];
+  if (level === 2 && !ev.some((e) => ['user-voice', 'spend'].includes(e.type) && e.read === 'full')) errs.push(`${at}: level 2 needs a user speaking in their own words (evidence of type user-voice, page read in full)`);
+  if (level === 3) {
+    if (!ev.some((e) => ['user-voice', 'spend'].includes(e.type) && e.read === 'full')) errs.push(`${at}: level 3 needs proof of the spend or the workaround (evidence of type spend or user-voice, page read in full)`);
+    if (!nonEmpty(workaround) || workaround.trim().length < 15) errs.push(`${at}: level 3 needs "workaround": what they pay for or build today, with the amount when a source gives it`);
+  }
+  return errs;
+}
+
 const ATTACK_HEADINGS = [
   [/strongest case against/i, 'Strongest case against'],
   [/contradict/i, 'Contradicting evidence'],
   [/kill criteria|proposed tests/i, 'Proposed tests'],
 ];
 const ATTACK_HEADINGS_V3 = [[/technolog/i, 'Technology direction']];
+const ATTACK_HEADINGS_V6 = [[/moat/i, 'Moat']];
 
 // Tension: 0 nothing found · 1 reported by a third party · 2 a user says it in their own words
 // (page read in full) · 3 users already pay for, or build, a workaround.
-function tensionRules(idea, ids) {
+function tensionRules(idea, ids, ctx) {
   const errs = [];
   const t = idea.screen?.tension ?? {};
   const at = `${idea.id} screen.tension`;
@@ -49,7 +113,8 @@ function tensionRules(idea, ids) {
   if (t.level >= 1 && t.verdict !== 'pass') errs.push(`${at}: level ${t.level} means the verdict is "pass"`);
   if (t.level === 0 && t.verdict === 'pass') errs.push(`${at}: "pass" needs level >= 1`);
   if (t.level >= 1 && ev.length === 0) errs.push(`${at}: level ${t.level} needs evidence`);
-  if (t.level >= 2 && !ev.some((id) => map.get(id).type === 'user-voice' && map.get(id).read === 'full')) {
+  if (moated(ctx)) { if (t.level >= 2) errs.push(...needProof(t.level, t.workaround, ev.map((id) => map.get(id)), at)); }
+  else if (t.level >= 2 && !ev.some((id) => map.get(id).type === 'user-voice' && map.get(id).read === 'full')) {
     errs.push(`${at}: level >= 2 needs a user speaking in their own words (evidence of type user-voice, page read in full); an article about the problem is level 1`);
   }
   // An idea killed at the screen for another reason (off-brief, already exists) is not worth a tension search.
@@ -106,7 +171,7 @@ function lintEvidenceItems(slug, idea) {
     ids.add(e.id);
     if (!nonEmpty(e.claim)) errs.push(`${at}: missing claim`);
     if (!EVIDENCE_TYPES.includes(e.type)) errs.push(`${at}: type must be one of ${EVIDENCE_TYPES.join(', ')}`);
-    if (['source', 'user-voice'].includes(e.type)) {
+    if (['source', 'user-voice', 'spend'].includes(e.type)) {
       if (!/^https?:\/\//.test(String(e.url || ''))) errs.push(`${at}: ${e.type} needs a url`);
       if (!['full', 'snippet'].includes(e.read)) errs.push(`${at}: read must be "full" (page fetched) or "snippet" (search result only)`);
     }
@@ -137,11 +202,13 @@ function screenPassed(idea, ids, criteriaIds, ctx) {
   const s = idea.screen ?? {};
   if (graded(ctx)) errs.push(...marketRules(idea, ids, true));
   if (venture(ctx)) errs.push(...ventureRules(idea));
+  if (moated(ctx)) errs.push(...moatRules(idea, ids, true));
   for (const k of checksOf(ctx)) {
     const c = s[k] ?? {};
     const at = `${idea.id} screen.${k}`;
-    if (!nonEmpty(c.note)) errs.push(`${at}: note is empty (say what was found)`);
-    if (c.verdict === 'fail') errs.push(`${at}: verdict is "fail" — the idea must be killed at screen, not advanced`);
+    if (!nonEmpty(c.note) && k !== 'moat') errs.push(`${at}: note is empty (say what was found)`);
+    // The attack may find that the moat belongs to someone else: the idea is then killed at the attack.
+    if (c.verdict === 'fail' && !(k === 'moat' && idea.status === 'killed')) errs.push(`${at}: verdict is "fail" — the idea must be killed at screen, not advanced`);
   }
   if ((s.exists?.queries ?? []).length < 2) errs.push(`${idea.id} screen.exists: list at least 2 search queries actually run (absence of results is only as good as the search)`);
   if (s.user?.verdict === 'pass' && refs(s.user.evidence ?? [], ids, `${idea.id} screen.user`, []).length === 0) {
@@ -163,7 +230,7 @@ function attackDone(slug, idea, ctx) {
   }
   const report = readText(p(slug, 'attack', `${idea.id}.md`));
   if (!report) errs.push(`${idea.id} attack: attack/${idea.id}.md is missing`);
-  else for (const [re, name] of [...ATTACK_HEADINGS, ...(graded(ctx) ? ATTACK_HEADINGS_V3 : [])]) if (!hasHeading(report, re)) errs.push(`${idea.id} attack: report lacks a "${name}" section`);
+  else for (const [re, name] of [...ATTACK_HEADINGS, ...(graded(ctx) ? ATTACK_HEADINGS_V3 : []), ...(moated(ctx) ? ATTACK_HEADINGS_V6 : [])]) if (!hasHeading(report, re)) errs.push(`${idea.id} attack: report lacks a "${name}" section`);
   return errs;
 }
 
@@ -188,8 +255,16 @@ export function lintIdea(slug, idea, ctx) {
   if (setAside && venture(ctx) && !nonEmpty(idea.potential?.note)) {
     errs.push(`${at}: set aside before the full screen, but potential has no note (the comparison must rest on a graded potential)`);
   }
+  if (setAside && moated(ctx)) errs.push(...moatRules(idea, ids, true));
+  if (moated(ctx)) {
+    if (!ctx.problemIds?.has(idea.problem_id)) errs.push(`${at}: problem_id must name a problem of problems.json (ideas start from a proven problem)`);
+    const gap = softwareGap(idea.card);
+    if (gap) errs.push(`${at} ${gap}`);
+    if (idea.killed?.stage === 'screen') errs.push(...moatRules(idea, ids, false));
+    if (idea.status === 'finalist' && !eligible(idea)) errs.push(`${at}: a finalist needs a proven need (screen.tension level >= ${MIN_NEED}, here ${idea.screen?.tension?.level ?? 0}) and a reachable moat (screen.moat level >= ${MIN_MOAT}, here ${idea.screen?.moat?.level ?? 0})`);
+  }
   if (graded(ctx) && idea.status !== 'new' && idea.killed?.stage !== 'dedupe' && !setAside) {
-    errs.push(...tensionRules(idea, ids));
+    errs.push(...tensionRules(idea, ids, ctx));
     if (idea.killed?.stage === 'screen') errs.push(...marketRules(idea, ids, false));
   }
 
@@ -275,12 +350,14 @@ export function lintAll(slug) {
     ideaIds: new Set(ideas.map((i) => i.id)),
     tests,
     schema: state.schema,
+    problemIds: new Set(loadProblems(slug).map((x) => x.id)),
   };
   const ranks = ideas.filter((i) => i.rank != null).map((i) => i.rank);
   const ideaErrs = ideas.flatMap((i) => lintIdea(slug, i, ctx));
   if (new Set(ranks).size !== ranks.length) ideaErrs.push('two finalists share the same rank');
   return {
     criteria: lintCriteria(criteria, state),
+    ...(moated(ctx) ? { problems: loadProblems(slug).flatMap((x) => lintProblem(slug, x)) } : {}),
     ideas: ideaErrs,
     tests: tests.flatMap((t) => lintTest(slug, t, ctx.ideaIds, state.schema)),
   };
@@ -294,5 +371,6 @@ export function context(slug) {
     ideaIds: new Set(ideas.map((i) => i.id)),
     tests: loadTests(slug),
     schema: loadState(slug).schema,
+    problemIds: new Set(loadProblems(slug).map((x) => x.id)),
   };
 }

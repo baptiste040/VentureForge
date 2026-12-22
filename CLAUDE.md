@@ -1,8 +1,12 @@
 # VentureForge — harness instructions
 
-This repository is **VentureForge**, an idea funnel that runs inside Claude Code. The user gives a niche or a brief (for example hackathon instructions). VentureForge generates many ideas, examines them one after another, eliminates most of them with a recorded reason and source, attacks the survivors, runs real tests on the finalists, and delivers one ranked table.
+**Hackathons come first.** When the user pastes a hackathon brief, theme or link, or types `/hackathon`, follow `hackathon/SKILL.md` and nothing else in this file except the honesty and human-control rules: no funnel, no run, no agents, no moat grade, no video. The rest of this file applies only when the user explicitly asks for `/venture-forge`, the earlier startup funnel, now set aside.
 
-**What it looks for is a project worth starting**: a startup, or at a hackathon an original idea with a strong effect, even if it is hard. A neat feature of someone else's product is not a result. Everything delivered to the user is written so that someone who does not know the field understands it.
+This repository is **VentureForge**, an idea funnel that runs inside Claude Code. The user gives a niche or a brief (for example hackathon instructions). VentureForge first finds problems people voice or already pay for, generates ideas from them, examines them one after another, eliminates most of them with a recorded reason and source, attacks the survivors, runs real tests on the finalists, and delivers one ranked table.
+
+**It only looks for software to develop** (SaaS, API, app, extension, developer tool), within reach of a small technical team.
+
+**What it looks for is a project worth starting**: a startup, or at a hackathon an original idea with a strong effect, even if it is hard. It must answer a proven need and build something a copycat would lack. A neat feature of someone else's product is not a result. Everything delivered to the user is written so that someone who does not know the field understands it.
 
 **Optimise for true answers, not for output volume or for having a winner.** A run that ends with "nothing here survives" is a good run if every kill is justified.
 
@@ -19,7 +23,7 @@ Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/SKILL.md`
 | Concept | Where | Role |
 |---|---|---|
 | Workflow | `.claude/skills/venture-forge/SKILL.md` | the funnel, step by step |
-| Agents | `.claude/agents/*.md` | idea-generator, screener, red-team, tester |
+| Agents | `.claude/agents/*.md` | problem-scout, idea-generator, screener, red-team, tester |
 | Method | `methodology/funnel.md`, `methodology/testing.md` | file formats, evidence rules, what a screen / attack / test must contain |
 | Run workspace | `runs/<slug>/` | everything about one funnel run |
 | Known products | `known/` (CLI: `vf known`) | existing products found by earlier runs, with proof of adoption and the date checked |
@@ -28,7 +32,7 @@ Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/SKILL.md`
 
 ## State lives on disk
 
-- Everything about a run is in `runs/<slug>/`: `brief.md`, `criteria.json`, `ideas/I<n>.json`, `attack/<id>.md`, `tests/<test-id>/`, `human/`, `RESULTS.md`.
+- Everything about a run is in `runs/<slug>/`: `brief.md`, `criteria.json`, `problems.json`, `ideas/I<n>.json`, `attack/<id>.md`, `tests/<test-id>/`, `human/`, `RESULTS.md`.
 - When resuming, run `node scripts/vf.mjs status` first and trust it over conversation memory.
 - Idea files are edited directly (evidence, screen, attack). Status changes go through the CLI: `advance`, `kill`, `revive`, `rank`. The CLI refuses moves the files do not justify.
 - `state.json` and `tests/*/test.json` are written only by the CLI.
@@ -38,9 +42,11 @@ Entry point: the `/venture-forge` skill (`.claude/skills/venture-forge/SKILL.md`
 
 - Never invent a competitor, market size, number, quote, user, interview or URL. "Unknown" is a valid answer.
 - Criteria are locked before ideas exist and are not adjusted to save an idea.
+- Need comes before moat, and moat before potential. A big market never makes up for an unproven need or an asset someone else owns.
 - A kill needs a specific reason and, for "already exists", the existing solution's URL.
 - A test's kill criterion is written before the test runs and applied literally afterwards.
 - Research is not a test. Agreement between agents is not evidence. Positive feedback is not buying behaviour.
+- A demo video shows a simulated product and says so. It helps the user choose; it proves nothing.
 - Agents cannot test demand. Only material supplied by the human can close a `demand` test; until then the report says "not tested".
 
 ## Human control

@@ -8,11 +8,12 @@ import {
   now, nonEmpty, readJSON, writeJSON, runDir, listRuns, getActive, setActive, resolveSlug, p,
   loadState, saveState, loadCriteria, criteriaHash,
   loadIdeas, loadIdea, saveIdea, nextIdeaId, blankIdea, loadTests,
-  COST_STAGES, loadCost,
+  COST_STAGES, loadCost, loadProblems, softwareGap,
   KNOWN_DIR, KNOWN_STALE_DAYS, knownSlug, plainWords, loadKnown, knownAge,
 } from './lib/core.mjs';
-import { lintAll, lintCriteria, lintIdea, lintTest, context } from './lib/lint.mjs';
+import { lintAll, lintCriteria, lintIdea, lintTest, lintProblem, context, moated, eligible, grades, compareIdeas } from './lib/lint.mjs';
 import { buildReport, funnel } from './lib/report.mjs';
+import { DEMO_SECONDS, demoDir, buildPage, renderDemo } from './lib/demo.mjs';
 
 const HELP = `VentureForge funnel CLI — node scripts/vf.mjs <command>   (every command accepts --run <slug>)
 
@@ -23,12 +24,19 @@ Runs
 Criteria (fixed before any idea exists)
   criteria lock [--relock "reason"]          validate criteria.json and freeze it
 
+Problems (proven before any idea exists)
+  problems import <file.json>                add problems from a JSON array of {title, who, problem, workaround, level, evidence};
+                                             level 2 = users say it themselves, 3 = they already pay for or build a workaround
+  problems                                   list them, strongest need first
+
 Ideas
-  ideas import <file.json>                   add ideas from a JSON array of {title, pitch, angle, seed, card}
-  advance <id> [<id> ...]                    new -> screened -> attacked -> finalist (checks the work exists)
+  ideas import <file.json>                   add ideas from a JSON array of {problem_id, title, pitch, angle, seed, card, moat}
+  shortlist                                  live ideas in selection order: need, then moat, then potential
+  advance <id> [<id> ...] [--why "reason"]    new -> screened -> attacked -> finalist (checks the work exists;
+                                             a finalist needs need >= 2 and moat >= 2)
   kill <id> --stage ${KILL_STAGES.join('|')} --reason "..." [--evidence E1,E2] [--duplicate-of I3]
   revive <id> --reason "..."                 undo a kill
-  rank <id,id,...>                           order the finalists, best first
+  rank <id,id,...> [--why "reason"]          order the finalists, best first; --why when the order departs from shortlist
 
 Tests (kill criteria are written before the test runs and cannot be edited afterwards)
   test add <idea> --kind ${TEST_KINDS.join('|')} --question "..." --method "..." --kill "<one condition, with a number>"
@@ -36,6 +44,11 @@ Tests (kill criteria are written before the test runs and cannot be edited after
   test result <test-id> --outcome ${TEST_OUTCOMES.join('|')} --result "..." --artifact <path in the run>
            [--deviation "how the method was not followed" [--deviation-ok "why it still answers"]]
   kit <test-id>                              write the conversation kit of a demand test (tests/<id>/kit.md)
+
+Demo videos (one per finalist, to help choose; the product is simulated and the video says so)
+  demo new <id>                              prepare runs/<slug>/demo/<id>/ (scenes.html, style.css, script.js, demo.json)
+  demo stills <id> --at 3,12,40              film a few instants to check the page
+  demo render <id> [--browser-encode]        film it: demo.mp4 (needs Chrome or Edge; uses ffmpeg when installed)
 
 Cost (tokens reported by each agent when it finishes)
   cost add --stage ${COST_STAGES.join('|')} --agent <name> --tokens <n> [--model <name>] [--note "..."]
@@ -89,7 +102,7 @@ const cmds = {
     for (const d of ['ideas', 'inbox', 'attack', 'tests', 'human']) fs.mkdirSync(path.join(dir, d), { recursive: true });
     const t = now();
     writeJSON(path.join(dir, 'state.json'), {
-      schema: 5, slug, title: typeof opt.title === 'string' ? opt.title : slug, lang,
+      schema: 6, slug, title: typeof opt.title === 'string' ? opt.title : slug, lang,
       created_at: t, updated_at: t, criteria_locked: null, log: [{ at: t, event: 'run created' }],
     });
     writeJSON(path.join(dir, 'criteria.json'), []);
@@ -127,6 +140,7 @@ const cmds = {
       slug, title: state.title, lang: state.lang,
       criteria: { count: loadCriteria(slug).length, locked: Boolean(state.criteria_locked) },
       funnel: f,
+      ...(moated(state) ? { problems: loadProblems(slug).length } : {}),
       waiting: { screen: by('new'), attack: by('screened'), selection: by('attacked') },
       finalists: ideas.filter((i) => i.status === 'finalist').sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map((i) => ({ id: i.id, title: i.title, rank: i.rank })),
       tests: { planned: tests.filter((t) => t.status === 'planned').map((t) => t.id), done: tests.filter((t) => t.status === 'done').length },
@@ -137,6 +151,7 @@ const cmds = {
     console.log(`Run ${slug} — ${state.title}`);
     console.log(`  criteria: ${summary.criteria.count} (${summary.criteria.locked ? 'locked' : 'NOT locked'})`);
     console.log(`  funnel: ${f.generated} generated -> ${f.unique} unique -> ${f.screened} passed screen -> ${f.attacked} survived attack -> ${f.finalists} finalists -> ${f.standing} standing`);
+    if (moated(state)) console.log(`  problems: ${summary.problems} proven`);
     const w = summary.waiting;
     console.log(`  waiting: screen ${w.screen.length}${w.screen.length ? ` (${w.screen.join(' ')})` : ''} | attack ${w.attack.length}${w.attack.length ? ` (${w.attack.join(' ')})` : ''} | selection ${w.selection.length}${w.selection.length ? ` (${w.selection.join(' ')})` : ''}`);
     if (summary.finalists.length) console.log(`  finalists: ${summary.finalists.map((x) => `${x.rank ? `#${x.rank} ` : ''}${x.id} ${x.title}`).join(' | ')}`);
@@ -172,15 +187,21 @@ const cmds = {
     const file = path.resolve(pos[1]);
     const items = readJSON(file);
     if (!Array.isArray(items)) throw new VFError('The file must contain a JSON array of {title, pitch, angle}.');
+    const problems = moated(state) ? loadProblems(slug) : [];
+    if (moated(state) && !problems.length) throw new VFError('No proven problem yet. Ideas start from problems people voice or already pay for: vf problems import <file.json> first.');
     const seen = new Map(loadIdeas(slug).map((i) => [i.title.toLowerCase().trim(), i.id]));
     const added = [];
     const skipped = [];
     for (const it of items) {
       if (!nonEmpty(it?.title) || !nonEmpty(it?.pitch) || it.pitch.trim().length < 30) { skipped.push(`${it?.title ?? '(no title)'}: needs a title and a pitch of >= 30 chars`); continue; }
       if ((state.schema ?? 2) >= 4 && !['customer', 'problem', 'product', 'vision'].every((k) => nonEmpty(it.card?.[k]))) { skipped.push(`${it.title}: needs a card with customer, problem, product and vision in plain words`); continue; }
+      const problem = moated(state) ? problems.find((x) => x.id === it.problem_id) : null;
+      if (moated(state) && !problem) { skipped.push(`${it.title}: problem_id ${it.problem_id ?? '(missing)'} is not in problems.json`); continue; }
+      const gap = moated(state) ? softwareGap(it.card) : null;
+      if (gap) { skipped.push(`${it.title}: ${gap}`); continue; }
       const key = it.title.toLowerCase().trim();
       if (seen.has(key)) { skipped.push(`${it.title}: same title as ${seen.get(key)}`); continue; }
-      const idea = blankIdea(nextIdeaId(slug), it);
+      const idea = blankIdea(nextIdeaId(slug), it, problem);
       saveIdea(slug, idea);
       seen.set(key, idea.id);
       added.push(idea.id);
@@ -188,6 +209,45 @@ const cmds = {
     saveState(slug, state, `imported ${added.length} ideas from ${path.basename(file)}`);
     console.log(`Imported ${added.length} ideas${added.length ? ` (${added[0]}..${added.at(-1)})` : ''}.`);
     for (const s of skipped) console.log(`  skipped — ${s}`);
+  },
+
+  problems({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const state = requireLocked(slug);
+    if (!moated(state)) throw new VFError('This run was created before problems were collected first; it keeps its own rules.');
+    const all = loadProblems(slug);
+    if (!pos.length) {
+      if (!all.length) return console.log('No problem recorded.');
+      for (const x of [...all].sort((a, b) => b.level - a.level)) console.log(`${x.id} need ${x.level}/3 — ${x.title} (${x.who})${x.workaround ? `\n   today: ${x.workaround}` : ''}`);
+      return;
+    }
+    if (pos[0] !== 'import' || !pos[1]) throw new VFError('Usage: problems [import <file.json>]');
+    const items = readJSON(path.resolve(pos[1]));
+    if (!Array.isArray(items)) throw new VFError('The file must contain a JSON array of {title, who, problem, workaround, level, evidence}.');
+    const skipped = [];
+    let added = 0;
+    for (const it of items) {
+      const id = `P${Math.max(0, ...all.map((x) => Number(x.id.slice(1)))) + 1}`;
+      const pb = { id, title: it?.title, who: it?.who, problem: it?.problem, workaround: it?.workaround ?? '', level: it?.level, evidence: Array.isArray(it?.evidence) ? it.evidence : [] };
+      const errs = lintProblem(slug, pb);
+      if (nonEmpty(pb.title) && all.some((x) => x.title.toLowerCase().trim() === pb.title.toLowerCase().trim())) errs.push('same title as a recorded problem');
+      if (errs.length) { skipped.push(`${pb.title ?? '(no title)'}: ${errs.join('; ')}`); continue; }
+      all.push(pb);
+      added++;
+    }
+    writeJSON(p(slug, 'problems.json'), all);
+    saveState(slug, state, `imported ${added} problems from ${path.basename(pos[1])}`);
+    console.log(`Imported ${added} problems (${all.length} in total).`);
+    for (const x of skipped) console.log(`  skipped — ${x}`);
+  },
+
+  shortlist({ opt }) {
+    const slug = resolveSlug(opt.run);
+    if (!moated(loadState(slug))) throw new VFError('This run has no moat grade; it keeps its own rules.');
+    const live = loadIdeas(slug).filter((i) => i.status !== 'killed').sort(compareIdeas);
+    if (!live.length) return console.log('No live idea.');
+    console.log('need · moat · potential (selection order)');
+    for (const i of live) { const [n, m, q] = grades(i); console.log(`${n}/3 · ${m}/3 · ${q}/3  ${i.id} ${i.title} [${i.status}]${eligible(i) ? '' : '  cannot be a finalist'}`); }
   },
 
   advance({ pos, opt }) {
@@ -203,9 +263,14 @@ const cmds = {
       if (!to) { console.log(`${id}: cannot advance from "${idea.status}"`); failed = true; continue; }
       const errs = lintIdea(slug, { ...idea, status: to }, ctx);
       if (errs.length) { console.log(`${id}: NOT advanced to ${to}\n${errs.map((e) => `   - ${e}`).join('\n')}`); failed = true; continue; }
+      // The most common way a proven need was lost: a bigger-looking idea was preferred to it.
+      const passed = moated(state) && to === 'finalist' && !nonEmpty(opt.why)
+        ? loadIdeas(slug).filter((o) => o.id !== id && !pos.includes(o.id) && eligible(o) && compareIdeas(o, idea) < 0
+          && (o.status === 'attacked' || (o.killed?.stage === 'selection' && o.killed.from === 'attacked'))) : [];
+      if (passed.length) { console.log(`${id}: NOT advanced to finalist\n   - ${passed.map((o) => o.id).join(', ')} comes first on need, then moat, then potential. Advance it first, or say why not: --why "..."`); failed = true; continue; }
       const from = idea.status;
       idea.status = to;
-      saveIdea(slug, idea, `${from} -> ${to}`);
+      saveIdea(slug, idea, `${from} -> ${to}${to === 'finalist' && nonEmpty(opt.why) ? ` (out of order: ${opt.why})` : ''}`);
       moved.push(`${id} -> ${to}`);
     }
     if (moved.length) { saveState(slug, state, `advanced: ${moved.join(', ')}`); console.log(`Advanced: ${moved.join(', ')}`); }
@@ -251,6 +316,12 @@ const cmds = {
     const known = new Set(finalists.map((i) => i.id));
     for (const id of ids) if (!known.has(id)) throw new VFError(`${id} is not a finalist.`);
     if (new Set(ids).size !== ids.length) throw new VFError('An id appears twice.');
+    if (moated(state)) {
+      const order = ids.map((id) => finalists.find((i) => i.id === id));
+      const bad = order.findIndex((i, k) => k > 0 && compareIdeas(i, order[k - 1]) < 0);
+      if (bad > 0 && !nonEmpty(opt.why)) throw new VFError(`${ids[bad]} comes before ${ids[bad - 1]} on need, then moat, then potential. Rank it higher, or say why not (for example a test result): --why "..."`);
+      if (bad > 0) state.rank_reason = opt.why.trim(); else delete state.rank_reason;
+    }
     for (const i of finalists) { i.rank = ids.includes(i.id) ? ids.indexOf(i.id) + 1 : null; saveIdea(slug, i, i.rank ? `ranked #${i.rank}` : 'unranked'); }
     saveState(slug, state, `ranked: ${ids.join(' > ')}`);
     console.log(`Ranking recorded: ${ids.join(' > ')}`);
@@ -315,6 +386,31 @@ const cmds = {
     const fr = loadState(slug).lang !== 'en';
     fs.writeFileSync(out, fr ? kitFr(t, idea, slug) : kitEn(t, idea, slug));
     console.log(`Wrote runs/${slug}/tests/${t.id}/kit.md. Fill its "who to contact" and "questions" sections from the card and the attack, then hand it to the human. Their notes go to runs/${slug}/human/${t.id}.md.`);
+  },
+
+  async demo({ pos, opt }) {
+    const slug = resolveSlug(opt.run);
+    const [sub, id] = pos;
+    if (!['new', 'stills', 'render'].includes(sub) || !id) throw new VFError('Usage: demo new|stills|render <id>');
+    const idea = loadIdea(slug, id);
+    if (idea.status !== 'finalist') throw new VFError(`${id} is "${idea.status}". Demo videos are for standing finalists.`);
+    const dir = demoDir(slug, id);
+    const rel = `runs/${slug}/demo/${id}`;
+    if (sub === 'new') {
+      if (fs.existsSync(dir)) throw new VFError(`${rel}/ already exists. Edit its files, then: vf demo render ${id}`);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJSON(path.join(dir, 'demo.json'), { objection: '', sources: [] });
+      for (const f of ['scenes.html', 'style.css', 'script.js']) fs.writeFileSync(path.join(dir, f), '');
+      return console.log(`Created ${rel}/. Write scenes.html, style.css and script.js (${DEMO_SECONDS} s, the closing card is added from the registers), then: vf demo stills ${id} --at 3,12,25,40`);
+    }
+    if (!fs.existsSync(path.join(dir, 'scenes.html')) || !nonEmpty(fs.readFileSync(path.join(dir, 'scenes.html'), 'utf8'))) throw new VFError(`${rel}/scenes.html is missing or empty. Start with: vf demo new ${id}`);
+    if (!readJSON(path.join(dir, 'demo.json'), {}).sources?.length) throw new VFError(`${rel}/demo.json: list in "sources" the run files or links behind every fact shown.`);
+    buildPage(slug, idea);
+    const at = sub === 'stills' ? list(opt.at).map(Number) : null;
+    if (at && (!at.length || at.some((x) => !(x >= 0 && x <= DEMO_SECONDS)))) throw new VFError(`--at takes instants between 0 and ${DEMO_SECONDS}, for example --at 3,12,40`);
+    const files = await renderDemo(slug, id, { stills: at, ffmpeg: !opt['browser-encode'] });
+    if (!at) saveState(slug, loadState(slug), `demo video of ${id} filmed`);
+    for (const x of files) console.log(`Wrote ${path.relative(ROOT, x).split(path.sep).join('/')}`);
   },
 
   cost({ pos, opt }) {
@@ -411,7 +507,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 try {
   const fn = cmds[cmd || 'help'];
   if (!fn) throw new VFError(`Unknown command "${cmd}". Run: node scripts/vf.mjs help`);
-  fn(parseArgs(rest));
+  await fn(parseArgs(rest));
 } catch (e) {
   if (e instanceof VFError) { console.error(`vf: ${e.message}`); process.exitCode = process.exitCode || 1; }
   else throw e;

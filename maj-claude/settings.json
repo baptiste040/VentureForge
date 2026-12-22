@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(node scripts/vf.mjs status:*)",
+      "Bash(node scripts/vf.mjs list:*)",
+      "Bash(node scripts/vf.mjs lint:*)",
+      "Bash(node scripts/vf.mjs use:*)",
+      "Bash(node scripts/vf.mjs init:*)",
+      "Bash(node scripts/vf.mjs criteria:*)",
+      "Bash(node scripts/vf.mjs problems:*)",
+      "Bash(node scripts/vf.mjs ideas:*)",
+      "Bash(node scripts/vf.mjs shortlist:*)",
+      "Bash(node scripts/vf.mjs advance:*)",
+      "Bash(node scripts/vf.mjs kill:*)",
+      "Bash(node scripts/vf.mjs revive:*)",
+      "Bash(node scripts/vf.mjs rank:*)",
+      "Bash(node scripts/vf.mjs test:*)",
+      "Bash(node scripts/vf.mjs report:*)",
+      "Bash(node scripts/vf.mjs demo:*)",
+      "Bash(node scripts/vf.mjs help:*)",
+      "Bash(node --test:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/session-start.mjs\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

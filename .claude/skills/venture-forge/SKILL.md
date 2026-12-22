@@ -1,6 +1,6 @@
 ---
 name: venture-forge
-description: VentureForge idea funnel. Give it a niche or a brief (for example hackathon instructions); it generates many ideas, eliminates them one by one with recorded reasons and sources, attacks the survivors, runs real tests on the finalists, and delivers a ranked table. Use when the user wants to find which ideas are really worth pursuing for a niche, theme or brief, or asks about the state of a funnel run.
+description: VentureForge idea funnel. Give it a niche or a brief (for example hackathon instructions); it finds proven problems, generates ideas from them, eliminates them one by one with recorded reasons and sources, attacks the survivors, runs real tests on the finalists, and delivers a ranked table. Use when the user wants to find which ideas are really worth pursuing for a niche, theme or brief, or asks about the state of a funnel run.
 argument-hint: "<niche or brief> [complet] | resume | status"
 ---
 
@@ -20,7 +20,8 @@ A run costs mostly what the agents read. Two sizes:
 
 | | **quick** (default) | **full** (the user says `complet`, `full`, or asks for an exhaustive run) |
 |---|---|---|
-| generator angles | 4: `pains`, `big bets`, `what changed`, plus `market signals` or `tech frontier` | 6-8 |
+| problem scouts | 3: `spend`, `workarounds`, `complaints` | 4: also `obligations` |
+| generator angles | 4: `replace the spend`, `asset first`, `pains`, plus `what changed` or `tech frontier` | 6-8 |
 | ideas | 20-28 | 30-45 |
 | kept after the first screening pass | at most 10 | at most 16 |
 | attacked | at most 5 | at most 10 |
@@ -28,9 +29,9 @@ A run costs mostly what the agents read. Two sizes:
 
 **Web search is a shared quota.** Agents launched together draw on the same search budget, and in the third run most red teams and testers stopped after 3-4 searches. Launch red teams and testers in **waves of at most 4**, the next wave when one finishes; screeners and generators in waves of at most 4 as well in a full run. Tell each agent its budget in the prompt (screener first pass: 3 searches per idea; red team: about 6; tester: what the method needs) and to fetch known URLs (from the idea file, `known/`) before searching.
 
-**Cost record.** Each agent's completion notice gives its token count. Record it right away: `node scripts/vf.mjs cost add --stage generate|screen|attack|test --agent <name or id> --tokens <n> --model <model>`. `RESULTS.md` prints the totals. Your own session's usage is not visible; say so if the user asks.
+**Cost record.** Each agent's completion notice gives its token count. Record it right away: `node scripts/vf.mjs cost add --stage problems|generate|screen|attack|test --agent <name or id> --tokens <n> --model <model>`. `RESULTS.md` prints the totals. Your own session's usage is not visible; say so if the user asks.
 
-Models: **idea-generator** and **screener** run on Sonnet (set in their agent files); **red-team** and **tester** inherit the session's model, because a wrong judgement there costs a good idea. Do not override this unless the user asks. Say in the final message which size was run.
+Models: **problem-scout**, **idea-generator** and **screener** run on Sonnet (set in their agent files); **red-team** and **tester** inherit the session's model, because a wrong judgement there costs a good idea. Do not override this unless the user asks. Say in the final message which size was run.
 
 Run the funnel end to end without stopping for confirmation. Stop only for the things in *When to ask the user* below.
 
@@ -40,14 +41,24 @@ Run the funnel end to end without stopping for confirmation. Stop only for the t
 
 1. `node scripts/vf.mjs init <slug> --title "<short title>" --lang <fr|en>` (lang = the user's language).
 2. Save the brief **verbatim** in `runs/<slug>/brief.md`.
-3. Write `runs/<slug>/criteria.json`: 4-8 criteria, each with its `source` (a quote of the brief, or `assumption`). `must` only for what the brief imposes. Default `want` criteria are those of a project worth starting (someone has a strong reason to pay or act; large effect if it works; original; a small team can show a convincing first version): see `funnel.md` §1. Never add a criterion that rewards being easy to test or quick to prototype.
+3. Write `runs/<slug>/criteria.json`: 4-8 criteria, each with its `source` (a quote of the brief, or `assumption`). `must` for what the brief imposes, plus the standing scope criterion "the product is software a small technical team can develop" (`funnel.md` §1). Default `want` criteria are those of a project worth starting (someone has a strong reason to pay or act; large effect if it works; original; a small team can show a convincing first version): see `funnel.md` §1. Never add a criterion that rewards being easy to test or quick to prototype.
 4. `node scripts/vf.mjs criteria lock`.
+
+**Narrow the niche.** If the brief names a whole field ("cybersecurity and AI") rather than a trade with a task, ask once which of 3-5 precise niches to look at, with your recommendation. Prefer niches whose work already happens in software (developers, SaaS vendors, online shops, agencies), where problems leave public traces and a product can be sold online. A broad niche yields problems nobody in particular pays for.
 
 If the brief says nothing about who would carry the idea out and that changes what is feasible, make one stated assumption as a `want` criterion rather than asking.
 
-## 2. Generate wide
+## 2. Find proven problems
 
-Invoke **idea-generator** once per angle **in parallel** (4 angles in a quick run; in a full run 6-8 among `pains`, `market signals`, `tech frontier`, `big bets`, `what changed`, `manual workflows`, `obvious`, `adjacent`, `contrarian`). Remind each that an idea is a project worth starting, written for a newcomer, with its card. 6-8 ideas each. Give each the slug, its angle and today's date.
+Invoke one **problem-scout** per source family in parallel (3 quick, 4 full). Then `node scripts/vf.mjs problems import runs/<slug>/inbox/<file>.json` for each file, and `node scripts/vf.mjs problems` to read them all.
+
+- The CLI refuses a problem without users' own words or proof of spending. Do not rewrite a refused problem to get it in: send the scout back or drop it.
+- Open the source behind the 3 strongest and check that it says what is claimed, about the person named in `who`.
+- Fewer than 3 proven problems after one more scout → stop, tell the user what was found and propose a narrower or different niche. Do not generate ideas from nothing.
+
+## 2b. Generate wide, from these problems
+
+Invoke **idea-generator** once per angle **in parallel** (4 angles in a quick run; in a full run 6-8 among `replace the spend`, `asset first`, `pains`, `market signals`, `tech frontier`, `big bets`, `what changed`, `manual workflows`, `obvious`, `adjacent`, `contrarian`). Remind each that an idea is a project worth starting, written for a newcomer, with its `problem_id`, its card and its moat hypothesis. 6-8 ideas each. Give each the slug, its angle and today's date.
 
 Then `node scripts/vf.mjs ideas import runs/<slug>/inbox/<file>.json` for each inbox file.
 
@@ -65,20 +76,21 @@ The screen runs in two passes, so that tension, market and the card are research
 
 Screeners look ideas up first in `known/`, the products found by earlier runs (`vf known search`), and add the real products they find. After the screen, `vf known candidates <slug>` lists the sources behind the run's "already exists" kills: add with `vf known add` any real product the screeners did not register.
 
-**First pass** (every idea): split the `new` ideas into batches of 6-8 and invoke one **screener** per batch in parallel with `pass: first`. It checks fit, already-exists and project-or-feature, grades the potential, and kills what fails; the others stay `new`.
+**First pass** (every idea): split the `new` ideas into batches of 6-8 and invoke one **screener** per batch in parallel with `pass: first`. It checks fit, already-exists, project-or-feature and moat, grades the potential, and kills what fails (no moat, or a moat someone else holds, is a kill); the others stay `new`.
 
-**Set aside**: read the surviving cards and potentials. If more remain than the size allows (10 quick, 16 full), kill the weakest by comparison on potential and originality:
-`node scripts/vf.mjs kill <id> --stage selection --reason "weaker than <id> on ... because ..."` (the CLI accepts this for a `new` idea only if its potential is graded).
+**Set aside**: `node scripts/vf.mjs shortlist` lists the survivors by need, then moat, then potential. If more remain than the size allows (10 quick, 16 full), kill from the bottom of the list; originality separates equals:
+`node scripts/vf.mjs kill <id> --stage selection --reason "weaker than <id> on ... because ..."` (the CLI accepts this for a `new` idea only if its moat and potential are graded).
 
-**Second pass** (the ideas kept): batches of 5-6, one **screener** per batch with `pass: second`. It researches user, tension and market, completes the card, and advances or kills.
+**Second pass** (the ideas kept): batches of 5-6, one **screener** per batch with `pass: second`. It researches user and market, checks the inherited tension and the moat's evidence, completes the card, and advances or kills.
 
 Then check the work yourself:
 - `node scripts/vf.mjs lint` and `status`. Ideas still `new` were skipped: send them back.
 - Read every card of the survivors as a newcomer would. If you cannot explain the idea to someone outside the field in two sentences, send it back.
 - Read every kill reason. A kill on `exists` must rest on a product people use; a kill on `venture` must show the idea was first enlarged. Open the cited URL for the 3-5 kills that matter most (ideas that looked strongest) and confirm the existing product really does what the note claims. A kill that does not hold → `vf revive <id> --reason "..."` and re-screen.
 - Survivors with `unknown` everywhere were not screened, they were waved through: send them back.
-- Look at the tension grades as a whole. If nearly every idea is level 1, the screeners read articles instead of users: send the most promising back with the instruction to find first-hand sources.
-- More survivors than the size allows for the attack (5 quick, 10 full) → compare on potential, originality, tension and market levels, and kill the weakest with `--stage selection` and a comparative reason.
+- Read every moat graded 2 or 3 and ask: who already has this asset? If the honest answer is a named company or public body, the grade is wrong. If nearly every idea is level 2 with a vague asset ("our data"), send them back.
+- Ideas below 2 on need or moat cannot be finalists: set them aside with `--stage selection` instead of paying for an attack, unless one named fact could raise them.
+- More survivors than the size allows for the attack (5 quick, 10 full) → follow `shortlist`, and kill from the bottom with `--stage selection` and a comparative reason.
 
 ## 5. Attack
 
@@ -88,7 +100,7 @@ Read the reports. Generic criticism or a `fatal` verdict resting on speculation 
 
 ## 6. Select
 
-From the `attacked` ideas keep **at most 3**, comparing first on potential and originality, then on the `want` criteria, on tension (a problem users voice or pay to work around beats one only journalists describe), on the market and technology signal, and on whether a decisive test is possible. For each of the others:
+From the `attacked` ideas keep **at most 3**, in the order of `node scripts/vf.mjs shortlist`: need, then moat, then potential. At equal grades, use originality, the market signal and the `want` criteria. The CLI refuses a finalist below 2 on need or moat, and refuses to skip a better-placed idea without `--why "..."`; use that only for a fact, never for enthusiasm. For each of the others:
 `node scripts/vf.mjs kill <id> --stage selection --reason "weaker than <id> on <criterion> because ..."`.
 For the chosen ones: `node scripts/vf.mjs advance <id>` (→ `finalist`).
 
@@ -110,9 +122,9 @@ Register a `demand` test for each standing finalist as well, then `node scripts/
 
 ## 8. Deliver
 
-1. `node scripts/vf.mjs rank <best>,<second>,<third>` (standing finalists only).
+1. `node scripts/vf.mjs rank <best>,<second>,<third>` (standing finalists only; same order, `--why "..."` if a test result changes it).
 2. `node scripts/vf.mjs lint`, then `node scripts/vf.mjs report` → `runs/<slug>/RESULTS.md`.
-3. Tell the user, in their language and in under 15 lines: the funnel counts; each standing finalist explained first in plain words (who, what goes wrong, what they would buy, who pays, what it becomes if it works), then its potential, tension and market levels and what each test showed; the single strongest argument against the first; what was **not** tested; the two or three most instructive kills. Point to `RESULTS.md` for the full table.
+3. Tell the user, in their language and in under 15 lines: the funnel counts; each standing finalist explained first in plain words (who, what goes wrong, what they would buy, who pays, what it becomes if it works), then the proof of the need (what they pay or do today), the moat (what builds up and what a copycat would lack), its potential, and what each test showed; the single strongest argument against the first; what was **not** tested; the two or three most instructive kills. Point to `RESULTS.md` for the full table.
 
 4. If at least one finalist stands, write `runs/<slug>/pitch.html`: one self-contained page, in the user's language, that **defends** each standing finalist as if demonstrating the product. Per finalist: first the idea in plain words for someone who does not know the field (the customer, a concrete scene of the problem, the product, who pays, the large version), then the claim in one sentence built on the strongest measured number; tension and market levels with the evidence behind them (quote users only from pages read in full); a clickable **reconstitution** of what the product would show, built only from real cases found in the test artifacts and labelled as a reconstitution, not a working prototype; the test numbers with their kill thresholds; the strongest objection next to your reply, the reply labelled as an untested argument; what is still missing. Rules: every number and case comes from the run's files, with its link; nothing is invented to make the demo look better; an idea whose own test undermines it is said to be weak. Open it for the user (`start` on Windows, `open` on macOS). Do not publish it anywhere without being asked.
 

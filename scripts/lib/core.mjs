@@ -18,7 +18,10 @@ export const STATUSES = [...LIVE, 'killed'];
 export const KILL_STAGES = ['dedupe', 'screen', 'attack', 'selection', 'test'];
 export const VERDICTS = ['pass', 'fail', 'unknown'];
 export const SCREEN_CHECKS = ['exists', 'user', 'fit'];
-export const EVIDENCE_TYPES = ['source', 'user-voice', 'assumption', 'human'];
+export const EVIDENCE_TYPES = ['source', 'user-voice', 'spend', 'assumption', 'human'];
+// Moat (schema 6): which kind of scarce asset the project accumulates, and how it is obtained.
+export const MOAT_KINDS = ['none', 'data', 'network', 'switching', 'accreditation', 'distribution'];
+export const MOAT_ACCESS = ['built', 'open', 'negotiated', 'blocked'];
 export const TEST_KINDS = ['data', 'technical', 'baseline', 'demand'];
 export const TEST_OUTCOMES = ['pass', 'fail', 'inconclusive'];
 export const LANGS = ['fr', 'en'];
@@ -106,6 +109,9 @@ export function saveState(slug, state, event) {
   writeJSON(p(slug, 'state.json'), state);
 }
 
+// Proven problems of the niche (schema 6): ideas start from one of them. Written by `vf problems import`.
+export const loadProblems = (slug) => readJSON(p(slug, 'problems.json'), []);
+
 export const loadCriteria = (slug) => readJSON(p(slug, 'criteria.json'), []);
 
 export function criteriaHash(criteria) {
@@ -141,9 +147,17 @@ export function nextIdeaId(slug) {
 }
 
 // The startup card: the idea as a project someone could start, in words a newcomer understands.
-export const CARD_FIELDS = ['customer', 'problem', 'product', 'payer', 'first_customers', 'why_now', 'vision', 'hard'];
-export function blankIdea(id, { title, pitch, angle, seed, card }) {
+// VentureForge looks for software a small technical team can develop and sell. The form says which kind.
+export const SOFTWARE_FORMS = ['saas', 'api', 'app', 'extension', 'devtool'];
+export const softwareGap = (card) => (!SOFTWARE_FORMS.includes(card?.form) ? `card.form must be one of ${SOFTWARE_FORMS.join(', ')} (VentureForge only looks for software to develop)`
+  : !nonEmpty(card?.first_version) || card.first_version.trim().length < 20 ? 'card.first_version must say what a small team would code first (>= 20 chars)' : null);
+export const CARD_FIELDS = ['customer', 'problem', 'product', 'payer', 'first_customers', 'why_now', 'vision', 'hard', 'form', 'first_version'];
+export const MOAT_FIELDS = ['kind', 'asset', 'owner', 'access', 'path'];
+// With a problem (schema 6), the idea inherits its evidence and its need level: they were established
+// before the idea existed, so they cannot be bent to save it.
+export function blankIdea(id, { title, pitch, angle, seed, card, moat }, problem = null) {
   const c = card && typeof card === 'object' ? card : {};
+  const m = moat && typeof moat === 'object' ? moat : {};
   return {
     id,
     title: String(title).trim(),
@@ -152,13 +166,17 @@ export function blankIdea(id, { title, pitch, angle, seed, card }) {
     seed: nonEmpty(seed) ? seed.trim() : null,
     status: 'new',
     card: Object.fromEntries(CARD_FIELDS.map((k) => [k, nonEmpty(c[k]) ? c[k].trim() : ''])),
-    evidence: [],
+    ...(problem ? { problem_id: problem.id } : {}),
+    evidence: problem ? structuredClone(problem.evidence) : [],
     screen: {
       exists: { verdict: 'unknown', note: '', queries: [], evidence: [] },
       user: { verdict: 'unknown', note: '', evidence: [] },
       fit: { verdict: 'unknown', note: '', criteria: [] },
-      tension: { verdict: 'unknown', level: 0, note: '', queries: [], evidence: [] },
+      tension: problem
+        ? { verdict: 'pass', level: problem.level, note: problem.problem, workaround: problem.workaround ?? '', queries: [], evidence: problem.evidence.map((e) => e.id) }
+        : { verdict: 'unknown', level: 0, note: '', queries: [], evidence: [] },
       venture: { verdict: 'unknown', note: '', evidence: [] },
+      moat: { verdict: 'unknown', level: 0, note: '', ...Object.fromEntries(MOAT_FIELDS.map((k) => [k, nonEmpty(m[k]) ? m[k].trim() : ''])), evidence: [] },
     },
     potential: { level: 0, note: '' },
     market: { level: 0, note: '', evidence: [] },
@@ -193,5 +211,5 @@ export const knownAge = (k) => Math.floor((Date.now() - Date.parse(k.checked)) /
 
 // Cost of a run, as reported by the agents' completion notices (tokens per agent). Written by the
 // CLI only; the orchestrating session's own usage is not visible to it and is not included.
-export const COST_STAGES = ['generate', 'screen', 'attack', 'test', 'other'];
+export const COST_STAGES = ['problems', 'generate', 'screen', 'attack', 'test', 'other'];
 export const loadCost = (slug) => readJSON(p(slug, 'cost.json'), []);

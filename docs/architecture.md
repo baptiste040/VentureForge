@@ -2,7 +2,7 @@
 
 ## Design stance
 
-VentureForge is a Claude Code-native harness: plain files, four subagents, one skill, two hooks and one dependency-free Node CLI. It adds a method and mechanical checks around Claude Code's runtime; it does not implement an agent runtime.
+VentureForge is a Claude Code-native harness: plain files, six subagents, one skill, two hooks and one dependency-free Node CLI. It adds a method and mechanical checks around Claude Code's runtime; it does not implement an agent runtime.
 
 ```
 Human ── niche or brief ──▶ Claude Code main session = Venture Manager
@@ -11,6 +11,7 @@ Human ── niche or brief ──▶ Claude Code main session = Venture Manager
           ┌────────────────────┼─────────────────────────┐
           │ Agent tool          │ node scripts/vf.mjs      │ hooks
           ▼                     ▼                          ▼
+   problem-scout ×3-4     problems import
    idea-generator ×4-5    init · criteria lock       SessionStart: inject run status
    screener ×N batches    ideas import               PreToolUse guard:
    red-team ×survivors    advance · kill · revive     deny writes to state.json, test.json
@@ -21,6 +22,7 @@ Human ── niche or brief ──▶ Claude Code main session = Venture Manager
               runs/<slug>/
                 brief.md            the brief, verbatim
                 criteria.json       what "relevant" means; locked (hash in state.json)
+                problems.json       proven problems (user words or spending), written by `vf problems import`
                 inbox/<angle>.json  raw generator output, one file per angle
                 ideas/I<n>.json     one file per idea: pitch, evidence, screen, attack, killed, rank, history
                 attack/I<n>.md      red-team report
@@ -53,6 +55,8 @@ new ──advance──▶ screened ──advance──▶ attacked ──advanc
 - **Schema 4: an idea is a project.** Each idea carries a `card` (customer, problem, product, payer, first customers, why now, vision, what is hard), a `screen.venture` check and a `potential` grade (0-3). `ventureRules` in `lint.mjs` blocks an advance without them; a screen kill on `exists` needs `screen.exists.adoption`. Difficulty is recorded (`card.hard`) and is not a kill reason.
 
 - **Schema 5: tests that cannot be read two ways.** `test add` refuses a kill criterion without a number or with two conditions joined by "and"/"et" (unless `--one-condition`), and requires `counts` / `excludes`. A result that departs from the method carries `deviation`; `lintTest` refuses `pass` or `fail` with a deviation unless `deviation_ok` says why it still answers. Earlier runs remain valid.
+- **Schema 6: need, moat, then potential.** `ideas import` requires a `problem_id` from `problems.json` and copies that problem's evidence and level into the idea, so the need is established before the idea. `softwareGap` in `core.mjs` refuses an idea that is not software. `moatRules` caps `screen.moat` by how the asset is obtained (`access`); `eligible` blocks a finalist below 2 on need or moat; `compareIdeas` is the single order used by `shortlist`, `advance` and `rank`. `problems.json` is not protected by the hook, but lint checks it like the rest. Runs created before keep their schema and their rules.
+- **Demo videos.** `demo-maker` writes scenes; `scripts/lib/demo.mjs` assembles the page and adds the closing card from the registers, so the video cannot leave out the objection. The page is a pure function of time (`scripts/demo/stage.js`), filmed frame by frame through Chrome or Edge over a DevTools pipe, with no dependency. ffmpeg encodes when present; otherwise the browser does, in real time.
 - **Demand kit.** `vf kit <test-id>` writes `tests/<id>/kit.md` (not under `human/`, so it can never close the test it prepares).
 - **`known/`: products shared across runs.** One JSON file per product (several screeners write at once), with url, what it does, sign of adoption and the date of the check; `vf known search` ranks by matching words and flags entries older than 90 days. Git-ignored like `runs/`. Names are added by agents or the manager, not guessed from evidence sources (a source is often a newspaper).
 
@@ -71,7 +75,7 @@ Judgment (instructed in the skill and agent prompts, not enforced): whether a pi
 |---|---|
 | `CLAUDE.md` | charter of the orchestrating session |
 | `.claude/skills/venture-forge/SKILL.md` | the workflow |
-| `.claude/agents/` | idea-generator, screener, red-team, tester |
+| `.claude/agents/` | problem-scout, idea-generator, screener, red-team, tester (`demo-maker` is a draft in `maj-claude/`, not installed) |
 | `.claude/settings.json` | CLI permissions and hook registration |
 | `methodology/funnel.md`, `testing.md` | formats and standards the agents follow |
 | `methodology/benchmark.md` | protocol to compare the funnel with a single prompt (not run yet) |
@@ -79,6 +83,7 @@ Judgment (instructed in the skill and agent prompts, not enforced): whether a pi
 | `scripts/lib/core.mjs` | paths, registers, atomic JSON |
 | `scripts/lib/lint.mjs` | transition and consistency rules |
 | `scripts/lib/report.mjs` | `RESULTS.md` (fr / en labels), funnel counts |
+| `scripts/lib/demo.mjs`, `scripts/demo/` | demo page template, timeline and filming |
 | `scripts/hooks/` | `session-start.mjs`, `guard.mjs` |
 | `tests/` | `funnel.test.mjs`, `hooks.test.mjs` |
 | `known/` (git-ignored) | products found by earlier runs, one JSON file each |

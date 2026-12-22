@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+:root{--bg:#e8e9f1;--panel:#fff;--ink:#191634;--soft:#65627f;--line:#cfd0de;--alert:#dd3d24;--ok:#187a55;--accent:#4a3bd1;
+  --display:"Inter Display","Inter","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--body:"Inter","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg)}
+#stage{position:absolute;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:var(--bg);color:var(--ink);font:400 32px/1.4 var(--body)}
+.scene{position:absolute;inset:0;padding:110px 120px 120px}
+h1{font:800 104px/1.03 var(--display);letter-spacing:-.035em;text-wrap:balance}
+.note{font-size:26px;color:var(--soft)}
+#simulated{position:absolute;left:120px;bottom:44px;font-size:24px;font-weight:600;color:var(--soft);z-index:9}
+#cursor{position:absolute;left:0;top:0;width:44px;height:44px;transform-origin:4px 4px;z-index:8;opacity:0}
+/* The closing card, identical in every demo so that finalists can be compared. */
+#verdict{padding-top:150px}
+#verdict h2{font:800 68px/1.05 var(--display);letter-spacing:-.03em}
+#verdict .grades{display:grid;grid-template-columns:1fr 1fr 1fr;gap:56px;margin-top:52px}
+#verdict .g b{display:block;font:700 34px var(--display)}
+#verdict .pips{display:flex;gap:10px;margin:16px 0 14px}
+#verdict .pips i{height:18px;flex:1;background:var(--line)}
+#verdict .pips i.on{background:var(--ink)}
+#verdict .g span{font-size:28px;line-height:1.35;color:var(--soft);display:block}
+#verdict .facts{display:grid;grid-template-columns:1fr 1fr;gap:80px;margin-top:64px}
+#verdict .facts b{display:block;font:700 34px var(--display);margin-bottom:12px}
+#verdict .facts p{font-size:32px;line-height:1.38}
+/*STYLE*/
+</style>
+</head>
+<body>
+<div id="stage">
+<!--SCENES-->
+<section class="scene" data-from="0" data-to="{{verdictAt}}"><h1 data-at="0.3">{{title}}</h1></section>
+<!--/SCENES-->
+<section class="scene" id="verdict" data-from="{{verdictAt}}">{{verdict}}</section>
+<div id="simulated">{{simulated}}</div>
+<svg id="cursor" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.7-7.8L21 10.5z" fill="#191634" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+</div>
+<script>window.DEMO = { duration: {{duration}} };</script>
+<script>{{stage}}</script>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
