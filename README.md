@@ -1,12 +1,12 @@
 # VentureForge
 
-**Main use: framing a hackathon project.** Paste the hackathon's brief; get 3 ideas compared on the jury's criteria, then a one-page framing (problem, user, demo, what to build, what to leave out, plan, pitch).
+**Main use: framing a hackathon project.** Paste the hackathon's brief; get a recommendation first, 3 ideas compared on the jury's criteria, then a short framing (user, demo, what to build, first coding session, plan, pitch). Exact function names, contest rules and ideas already taken go in an annex.
 
 ```
 /hackathon <brief or link>
 ```
 
-It is a single instruction file, [`hackathon/SKILL.md`](hackathon/SKILL.md), with no agents and no CLI. Install it by saving it as a skill in Claude, or by copying it to `.claude/skills/hackathon/SKILL.md`. One worked example: [`hackathon/exemples/mistral-mcp-2025.md`](hackathon/exemples/mistral-mcp-2025.md).
+It is a single instruction file, [`hackathon/SKILL.md`](hackathon/SKILL.md), with no agents and no CLI. Install it by saving it as a skill in Claude, or by copying it to `.claude/skills/hackathon/SKILL.md`. One worked example: [`hackathon/exemples/mistral-mcp-2025.md`](hackathon/exemples/mistral-mcp-2025.md), written with the first version, so its layout differs.
 
 **Everything below describes the earlier startup funnel, set aside in December 2026.** It still works (`/venture-forge`) but is far too heavy for a hackathon.
 
