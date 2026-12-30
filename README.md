@@ -1,12 +1,16 @@
 # VentureForge
 
-**Main use: framing a hackathon project.** Paste the hackathon's brief; get a recommendation first, 3 ideas compared on the jury's criteria, then a short framing (user, demo, what to build, first coding session, plan, pitch). Exact function names, contest rules and ideas already taken go in an annex.
+**Main use: a hackathon, from the brief to the submission.** One skill, three stages, run one at a time:
 
-```
-/hackathon <brief or link>
-```
+| You say | You get |
+|---|---|
+| `/hackathon <brief or link>` | A recommendation, 3 ideas compared on the jury's criteria, a short framing (user, demo, what to build, plan, pitch) |
+| "On démarre" | The riskiest technical point tested against a number set beforehand, then a starter project that plays the demo path end to end |
+| "Prépare le rendu" | The submission text, the pitch with likely jury questions, and a narrated demo video of the real product |
 
-It is a single instruction file, [`hackathon/SKILL.md`](hackathon/SKILL.md), with no agents and no CLI. Install it by saving it as a skill in Claude, or by copying it to `.claude/skills/hackathon/SKILL.md`. One worked example: [`hackathon/exemples/mistral-mcp-2025.md`](hackathon/exemples/mistral-mcp-2025.md), written with the first version, so its layout differs.
+Everything is in one instruction file, [`hackathon/SKILL.md`](hackathon/SKILL.md), with no agents. Install it by saving it as a skill in Claude, or by copying it to `.claude/skills/hackathon/SKILL.md`. One worked example of the first stage: [`hackathon/exemples/mistral-mcp-2025.md`](hackathon/exemples/mistral-mcp-2025.md), written with the first version, so its layout differs.
+
+**The demo video.** [`hackathon/video/film.mjs`](hackathon/video/film.mjs) plays a scenario (`demo.json`) on the running product and films it: pointer, keys pressed, subtitles, voice. If a step fails or the promised result does not appear, no video is written. It needs Node 18, Chrome or Edge, and ffmpeg (`winget install Gyan.FFmpeg` on Windows). The voice is your own recording, or a free offline one (`pip install kokoro-onnx soundfile`, about 120 MB downloaded once). Phone, terminal or hardware footage goes in as clips. Tried on Linux only so far.
 
 **Everything below describes the earlier startup funnel, set aside in December 2026.** It still works (`/venture-forge`) but is far too heavy for a hackathon.
 

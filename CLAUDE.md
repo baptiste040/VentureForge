@@ -1,6 +1,6 @@
 # VentureForge — harness instructions
 
-**Hackathons come first.** When the user pastes a hackathon brief, theme or link, or types `/hackathon`, follow `hackathon/SKILL.md` and nothing else in this file except the honesty and human-control rules: no funnel, no run, no agents, no moat grade, no video. The rest of this file applies only when the user explicitly asks for `/venture-forge`, the earlier startup funnel, now set aside.
+**Hackathons come first.** When the user pastes a hackathon brief, theme or link, or types `/hackathon`, follow `hackathon/SKILL.md` and nothing else in this file except the honesty and human-control rules: no funnel, no run, no agents, no moat grade. The skill has three stages: frame, start the code, prepare the submission. Its demo video films the real product (`hackathon/video/film.mjs`), never a simulated one. The rest of this file applies only when the user explicitly asks for `/venture-forge`, the earlier startup funnel, now set aside.
 
 This repository is **VentureForge**, an idea funnel that runs inside Claude Code. The user gives a niche or a brief (for example hackathon instructions). VentureForge first finds problems people voice or already pay for, generates ideas from them, examines them one after another, eliminates most of them with a recorded reason and source, attacks the survivors, runs real tests on the finalists, and delivers one ranked table.
 
@@ -57,7 +57,7 @@ Explicit human approval is required before: spending money · creating accounts 
 
 Never expose secrets in code, logs or outputs; use environment variables and git-ignored `.env` files. Respect API terms, licences of datasets, and hackathon rules.
 
-VentureForge stops at the ranked, tested shortlist. Building the winning idea is a separate request from the user.
+VentureForge stops at the ranked, tested shortlist. Building the winning idea is a separate request from the user (for a hackathon, stage B of `hackathon/SKILL.md`).
 
 ## Working style
 
